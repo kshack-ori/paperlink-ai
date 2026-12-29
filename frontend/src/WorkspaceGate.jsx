@@ -3,7 +3,8 @@ import { ArrowRight, ArrowUpRight, BookOpen, Check, Copy, Hash, Layers3, LogOut,
 import App from './App.jsx';
 import ProfileSettings, { ProfileAvatar } from './ProfileSettings.jsx';
 import { readProfile, saveProfile } from './profile-store.js';
-import { createWorkspace, findWorkspace, normalizeCode, readWorkspaces, saveWorkspaces, workspaceStorageKey } from './workspace-store.js';
+import { editWorkspace, rotateWorkspaceCode, removeWorkspace } from './admin-store.js';
+import { workspaceDataPrefix, createWorkspace, findWorkspace, normalizeCode, readWorkspaces, saveWorkspaces, workspaceStorageKey } from './workspace-store.js';
 import './workspace.css';
 
 export default function WorkspaceGate({session, onLogout}) {
@@ -46,9 +47,21 @@ export default function WorkspaceGate({session, onLogout}) {
     try { await navigator.clipboard.writeText(w.code); setCopied(w.id); copyTimer.current=setTimeout(() => setCopied(''),2000); }
     catch { setCopied('failed-'+w.id); copyTimer.current=setTimeout(() => setCopied(''),3500); }
   }
+  function updateWorkspace(next) {
+    saveWorkspaces(localStorage,key,next);
+    setSpaces(next);
+    setActive(current=>next.find(w=>w.id===current?.id)||null);
+  }
+  function deleteWorkspace(confirmation) {
+    const next=removeWorkspace(spaces,active.id,confirmation);
+    const prefix=workspaceDataPrefix(session,active);
+    saveWorkspaces(localStorage,key,next);
+    for(const suffix of ['subjects','messages','materials']) localStorage.removeItem(prefix+suffix);
+    setSpaces(next);setActive(null);
+  }
   const settings = settingsOpen && <ProfileSettings profile={profile} session={session} onSave={updateProfile} onClose={()=>setSettingsOpen(false)}/>;
   const feedback = notice && <div className="pl-settings-notice" role="status">{notice}</div>;
-  if (active) return <div className={`pl-profile-scope ${profile.reduceMotion?'reduce-motion':''}`}><App key={active.id} user={session.user} profile={profile} onProfile={()=>setSettingsOpen(true)} demo={session.demo} workspace={active} onSwitchWorkspace={() => setActive(null)} onLogout={onLogout}/>{settings}{feedback}</div>;
+  if (active) return <div className={`pl-profile-scope ${profile.reduceMotion?'reduce-motion':''}`}><App key={active.id} user={session.user} profile={profile} onProfile={()=>setSettingsOpen(true)} demo={session.demo} workspace={active} onEditWorkspace={(name,description)=>updateWorkspace(editWorkspace(spaces,active.id,name,description))} onRotateWorkspace={()=>updateWorkspace(rotateWorkspaceCode(spaces,active.id))} onRemoveWorkspace={deleteWorkspace} onSwitchWorkspace={() => setActive(null)} onLogout={onLogout}/>{settings}{feedback}</div>;
   return <div className={`pl-profile-scope ${profile.reduceMotion?'reduce-motion':''}`}><main className="pl-hub">
     <div className="pl-hub-atmosphere" aria-hidden="true"><div/><div/></div>
     <header className="pl-hub-nav"><div className="pl-hub-brand"><span><BookOpen size={22}/></span>paperlink<span className="pl-hub-accent">.ai</span></div><div className="pl-hub-account"><button className="pl-hub-quiet" onClick={()=>setSettingsOpen(true)} aria-label="Open profile and settings"><ProfileAvatar profile={profile}/><span className="pl-hub-profile-label">Profile</span></button><button className="pl-hub-quiet" onClick={onLogout}><LogOut size={16}/> {session.demo ? 'Exit demo' : 'Sign out'}</button></div></header>

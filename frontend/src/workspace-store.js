@@ -19,13 +19,16 @@ export function createWorkspace(spaces, name, description, cryptoApi = globalThi
   name = name.trim(); description = description.trim();
   if (!name || name.length > 64 || description.length > 120) throw new Error('Enter a workspace name (1–64 characters) and a short description.');
   if (spaces.some(w => w.name.toLowerCase() === name.toLowerCase())) throw new Error('A workspace with that name already exists.');
+  const code=generateWorkspaceCode(spaces,cryptoApi);
+  return { id: `space-${code}`, name, description: description || 'A shared learning space', code, sample: false };
+}
+export function generateWorkspaceCode(spaces, cryptoApi = globalThis.crypto) {
   if (!cryptoApi?.getRandomValues) throw new Error('Secure random numbers are unavailable in this browser.');
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code;
   for (let i = 0; i < 20; i++) {
     const bytes = cryptoApi.getRandomValues(new Uint8Array(8));
-    code = Array.from(bytes, n => alphabet[n % alphabet.length]).join('');
-    if (!findWorkspace(spaces, code)) return { id: `space-${code}`, name, description: description || 'A shared learning space', code, sample: false };
+    const code = Array.from(bytes, n => alphabet[n % alphabet.length]).join('');
+    if (!findWorkspace(spaces, code) && !spaces.some(w=>w.id===`space-${code}`)) return code;
   }
   throw new Error('Could not generate a unique demo code. Try again.');
 }
