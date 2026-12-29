@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Eye, EyeOff, FileText, LoaderCircle, LockKeyhole, Mail, MessageSquare, Pause, Play, Sparkles, UserRound } from 'lucide-react';
-import App from './App.jsx';
+import WorkspaceGate from './WorkspaceGate.jsx';
 import { login, register } from './auth-api.js';
 import './auth.css';
 
@@ -81,7 +81,7 @@ export default function AuthGate() {
     cardRef.current.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
     cardRef.current.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
   }
-  if (session) return <App key={session.demo ? 'demo' : `user-${session.user.id}`} user={session.user} demo={session.demo} onLogout={logout}/>;
+  if (session) return <WorkspaceGate key={session.demo ? 'demo' : `user-${session.user.id}`} session={session} onLogout={logout}/>;
   return <main className={`aurora-auth ${motion ? '' : 'aurora-still'}`}>
     <Atmosphere/>
     <header className="aurora-top"><div className="aurora-wordmark"><Mark small/><span>paperlink<span className="aurora-ai">.ai</span></span></div><div className="aurora-top-right"><span className="aurora-edition">CAMPUS / STUDENT ACCESS</span><button type="button" className="aurora-motion" onClick={() => setMotion(m => !m)} aria-pressed={!motion} aria-label={motion ? 'Pause background animation' : 'Enable background animation'}>{motion ? <Pause size={14}/> : <Play size={14}/>}<span>{motion ? 'Pause motion' : 'Enable motion'}</span></button></div></header>
