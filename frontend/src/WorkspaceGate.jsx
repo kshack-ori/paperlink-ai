@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen, Check, Copy, Hash, Layers3, LogOut, Plus, Users, X } from 'lucide-react';
 import App from './App.jsx';
+import ProfileSettings, { ProfileAvatar } from './ProfileSettings.jsx';
+import { readProfile, saveProfile } from './profile-store.js';
 import { createWorkspace, findWorkspace, normalizeCode, readWorkspaces, saveWorkspaces, workspaceStorageKey } from './workspace-store.js';
 import './workspace.css';
 
@@ -8,6 +10,12 @@ export default function WorkspaceGate({session, onLogout}) {
   const key = workspaceStorageKey(session);
   const [spaces,setSpaces] = useState(() => readWorkspaces(localStorage,key));
   const [active,setActive] = useState(null);
+  const [profile,setProfile] = useState(() => readProfile(localStorage,session));
+  const [settingsOpen,setSettingsOpen] = useState(false);
+  const [notice,setNotice] = useState('');
+  const noticeTimer = useRef(null);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  function updateProfile(draft) { const next=saveProfile(localStorage,session,draft);setProfile(next);setSettingsOpen(false);setNotice('Profile settings saved on this device');clearTimeout(noticeTimer.current);noticeTimer.current=setTimeout(()=>setNotice(''),3000); }
   const [mode,setMode] = useState(null);
   const [name,setName] = useState('');
   const [description,setDescription] = useState('');
@@ -38,12 +46,14 @@ export default function WorkspaceGate({session, onLogout}) {
     try { await navigator.clipboard.writeText(w.code); setCopied(w.id); copyTimer.current=setTimeout(() => setCopied(''),2000); }
     catch { setCopied('failed-'+w.id); copyTimer.current=setTimeout(() => setCopied(''),3500); }
   }
-  if (active) return <App key={active.id} user={session.user} demo={session.demo} workspace={active} onSwitchWorkspace={() => setActive(null)} onLogout={onLogout}/>;
-  return <main className="pl-hub">
+  const settings = settingsOpen && <ProfileSettings profile={profile} session={session} onSave={updateProfile} onClose={()=>setSettingsOpen(false)}/>;
+  const feedback = notice && <div className="pl-settings-notice" role="status">{notice}</div>;
+  if (active) return <div className={`pl-profile-scope ${profile.reduceMotion?'reduce-motion':''}`}><App key={active.id} user={session.user} profile={profile} onProfile={()=>setSettingsOpen(true)} demo={session.demo} workspace={active} onSwitchWorkspace={() => setActive(null)} onLogout={onLogout}/>{settings}{feedback}</div>;
+  return <div className={`pl-profile-scope ${profile.reduceMotion?'reduce-motion':''}`}><main className="pl-hub">
     <div className="pl-hub-atmosphere" aria-hidden="true"><div/><div/></div>
-    <header className="pl-hub-nav"><div className="pl-hub-brand"><span><BookOpen size={22}/></span>paperlink<span className="pl-hub-accent">.ai</span></div><button className="pl-hub-quiet" onClick={onLogout}><LogOut size={16}/> {session.demo ? 'Exit demo' : 'Sign out'}</button></header>
+    <header className="pl-hub-nav"><div className="pl-hub-brand"><span><BookOpen size={22}/></span>paperlink<span className="pl-hub-accent">.ai</span></div><div className="pl-hub-account"><button className="pl-hub-quiet" onClick={()=>setSettingsOpen(true)} aria-label="Open profile and settings"><ProfileAvatar profile={profile}/><span className="pl-hub-profile-label">Profile</span></button><button className="pl-hub-quiet" onClick={onLogout}><LogOut size={16}/> {session.demo ? 'Exit demo' : 'Sign out'}</button></div></header>
     <div className="pl-hub-inner">
-      <section className="pl-hub-intro"><div className="pl-hub-kicker"><span/> 01 / YOUR LEARNING NETWORK</div><h1>Find your<br/><em>learning space.</em></h1><p>Welcome, {session.user.username}. Bring classmates, conversations and notes into one focused classroom.</p><div className="pl-hub-local"><span/> LOCAL WORKSPACE MODE · No live sync yet</div></section>
+      <section className="pl-hub-intro"><div className="pl-hub-kicker"><span/> 01 / YOUR LEARNING NETWORK</div><h1>Find your<br/><em>learning space.</em></h1><p>Welcome, {profile.displayName}. Bring classmates, conversations and notes into one focused classroom.</p><div className="pl-hub-local"><span/> LOCAL WORKSPACE MODE · No live sync yet</div></section>
       <section className="pl-hub-actions" aria-label="Workspace actions">
         <button className="pl-hub-action pl-hub-create" onClick={() => open('create')}><span className="pl-hub-action-icon"><Plus size={26}/></span><span className="pl-hub-action-num">01 / CREATE</span><strong>Start something<br/>together.</strong><span className="pl-hub-action-desc">Create a classroom for your course, team or study group.</span><span className="pl-hub-action-link">Create workspace <ArrowRight size={18}/></span></button>
         <button className="pl-hub-action pl-hub-join" onClick={() => open('join')}><span className="pl-hub-action-icon"><Users size={26}/></span><span className="pl-hub-action-num">02 / CONNECT</span><strong>Already have<br/>a code?</strong><span className="pl-hub-action-desc">Open a saved workspace using its local invitation code.</span><span className="pl-hub-action-link">Join workspace <ArrowRight size={18}/></span></button>
@@ -52,5 +62,5 @@ export default function WorkspaceGate({session, onLogout}) {
       <footer className="pl-hub-footer">PAPERLINK AI / WEB WORKS 2026 <span>Workspace codes work only in this browser, for this account.</span></footer>
     </div>
     <dialog ref={dialog} className="pl-hub-dialog" onCancel={() => setMode(null)} onClick={e => { if(e.target===dialog.current) setMode(null); }}><form onSubmit={submit}><div className="pl-hub-dialog-head"><span className="pl-hub-action-icon">{mode==='join'?<Users size={24}/>:<Plus size={24}/>}</span><button type="button" className="pl-hub-quiet" aria-label="Close dialog" onClick={() => setMode(null)}><X size={20}/></button></div><h2>{mode==='join'?'Join a workspace':'Create a workspace'}</h2><p>{mode==='join'?'Use a code from one of your saved local spaces.':'Give your new classroom a name. You can add subjects once you enter.'}</p>{mode==='join'?<label>Workspace code<input autoFocus required maxLength={12} placeholder="CAMPUS01" value={code} onChange={e=>setCode(normalizeCode(e.target.value))}/></label>:<><label>Workspace name<input autoFocus required maxLength={64} placeholder="e.g. CSE Semester 2" value={name} onChange={e=>setName(e.target.value)}/></label><label>Description (optional)<textarea maxLength={120} rows={2} placeholder="What is this classroom for?" value={description} onChange={e=>setDescription(e.target.value)}/></label></>}{error&&<p className="pl-hub-error" role="alert">{error}</p>}<button type="submit" className="pl-hub-primary">{mode==='join'?'Open workspace':'Create workspace'} <ArrowRight size={18}/></button><small>Local demo only. No remote invitation is sent.</small></form></dialog>
-  </main>;
+  </main>{settings}{feedback}</div>;
 }
