@@ -1,122 +1,67 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
-
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { Activity, ArrowDownToLine, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleHelp, Command, FileText, FolderOpen, Hash, House, Layers3, Menu, MessageCircle, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Search, Send, SlidersHorizontal, Sparkles, Upload, Users, X } from 'lucide-react';
+import { initialSubjects, initialMessages, initialMaterials, uid, timeNow, formatSize, getDemoAnswer } from './data.js';
+import { SubjectIcon, Logo, Avatar, IconButton, Empty, Dialog, CommandPalette, Toast } from './ui.jsx';
+function usePersist(key, initial) { const [value, setValue] = useState(() => { try {
+    const s = localStorage.getItem('paperlink-v1-' + key);
+    return s ? JSON.parse(s) : initial;
 }
-
-export default App
+catch {
+    return initial;
+} }); useEffect(() => { try {
+    localStorage.setItem('paperlink-v1-' + key, JSON.stringify(value));
+}
+catch { } }, [key, value]); return [value, setValue]; }
+const general = { id: 'general', name: 'General chat', short: 'General chat', icon: 'hash', code: 'COMMON', description: 'Catch up with your classmates outside subject discussions.', members: 24 };
+const navItems = [{ id: 'overview', label: 'Overview', icon: House }, { id: 'questions', label: 'Study questions', icon: CircleHelp }, { id: 'materials', label: 'Materials', icon: FolderOpen }, { id: 'general', label: 'General chat', icon: MessageCircle }];
+function NavButton({ icon: Icon, label, active, onClick, number, collapsed = false }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick} aria-current={active ? 'page' : undefined} title={label}><Icon size={18}/>{!collapsed && <><span>{label}</span>{number > 0 && <span className="nav-count">{number}</span>}</>}</button>; }
+function Sidebar({ page, subjects, unresolved, onNavigate, onCreate, collapsed, onCollapse, mobile, onMobileClose }) { return <><button className={`mobile-scrim ${mobile ? 'visible' : ''}`} aria-label="Close navigation" onClick={onMobileClose}/><aside aria-label="Workspace navigation" className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobile ? 'mobile-open' : ''}`}><div className="sidebar-brand"><Logo /><IconButton icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} className="desktop-collapse" onClick={onCollapse}/><IconButton icon={X} label="Close navigation" className="mobile-close" onClick={onMobileClose}/></div><div className="workspace-switch"><div className="workspace-avatar">C</div>{!collapsed && <div><strong>Campus workspace</strong><small>CSE · Semester 1</small></div>}</div><div className="side-scroll"><div className="nav-group"><span className="side-label">WORKSPACE</span>{navItems.map(item => <NavButton key={item.id} {...item} active={page === item.id} number={item.id === 'questions' ? unresolved : 0} collapsed={collapsed} onClick={() => onNavigate(item.id)}/>)}</div><div className="nav-group"><div className="side-label label-row"><span>SUBJECTS</span><IconButton icon={Plus} label="Create subject" onClick={onCreate}/></div>{subjects.map(s => { const Icon = () => <SubjectIcon subject={s}/>; return <NavButton key={s.id} icon={Icon} label={s.short} active={page === s.id} collapsed={collapsed} onClick={() => onNavigate(s.id)}/>; })}<button className="nav-item add-subject" onClick={onCreate}><Plus size={17}/>{!collapsed && <span>Add subject</span>}</button></div></div><div className="sidebar-bottom"><div className="demo-status"><span className="status-dot"/>{!collapsed && <span>Local demo · No live sync</span>}</div><div className="profile"><Avatar name="Sai Abhinav" size="medium"/>{!collapsed && <div><strong>Sai Abhinav</strong><small>Student workspace</small></div>}</div></div></aside></>; }
+function Topbar({ title, onSearch, onMenu, onCreate }) { return <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} label="Open navigation" className="mobile-menu" onClick={onMenu}/><span className="crumb-root">Workspace</span><ChevronRight size={15} className="crumb-root"/><span className="crumb-current">{title}</span></div><div className="header-actions"><button className="search-trigger" aria-label="Search anything (Control or Command K)" onClick={onSearch}><Search size={17}/><span>Search anything</span><kbd><Command size={11}/> / Ctrl K</kbd></button><button className="button primary top-create" aria-label="Create a subject" onClick={onCreate}><Plus size={17}/><span>New subject</span></button></div></header>; }
+function Stat({ label, value, detail, icon: Icon, onClick }) { return <button className="stat panel" onClick={onClick}><div className="stat-top"><span>{label}</span><Icon size={17}/></div><div className="stat-value">{String(value).padStart(2, '0')}</div><div className="stat-foot">{detail}<ArrowUpRight size={15}/></div></button>; }
+function Overview({ subjects, materials, messages, onNavigate, onCreate, onAI, onMaterial }) { const open = messages.filter(m => m.kind === 'question' && !m.resolved); return <div className="page-content overview"><div className="page-intro"><div><div className="eyebrow"><span className="status-dot"/> YOUR CLASSROOM, CONNECTED</div><h1>Make space for learning<span className="accent-text">.</span></h1><p>Study together. Find your materials. Get answers with context.</p></div><span className="context-label"><span className="context-square"/> CSE / SEMESTER 01</span></div><div className="metrics-grid"><Stat label="Subject spaces" value={subjects.length} detail="Your classrooms" icon={Layers3} onClick={() => document.getElementById('subject-grid')?.scrollIntoView({ behavior: 'smooth' })}/><Stat label="Shared materials" value={materials.length} detail="Explore library" icon={FileText} onClick={() => onNavigate('materials')}/><Stat label="Open questions" value={open.length} detail="Needs an answer" icon={CircleHelp} onClick={() => onNavigate('questions')}/><Stat label="Conversations" value={messages.filter(m => m.kind === 'chat').length} detail="Join the discussion" icon={MessageSquare} onClick={() => onNavigate('general')}/></div><div className="bento"><section className="panel feature-panel"><div className="feature-copy"><div className="eyebrow"><Sparkles size={15}/> BUILT FOR THE CURIOUS</div><h2>Turn a doubt<br />into a discovery.</h2><p>Get answers from the notes your classmates have shared. No endless scrolling. No lost context.</p><button className="button primary" onClick={onAI}><Sparkles size={16}/> Ask your notes <ArrowRight size={16}/></button></div><div className="feature-visual"><div className="mini-window"><div className="mini-head"><span className="mini-spark"><Sparkles size={17}/></span><div><strong>PaperLink AI</strong><small>Subject intelligence</small></div><span className="mini-demo">DEMO</span></div><div className="mini-question">When is a matrix diagonalizable?</div><div className="mini-answer"><span className="mini-answer-label"><span className="status-dot"/> FROM SHARED NOTES</span><p>When it has a complete basis of linearly independent eigenvectors.</p><div className="mini-source"><FileText size={13}/> Unit 2 · Eigenvalues <ArrowUpRight size={12}/></div></div></div></div></section><section className="panel focus-panel"><div className="section-head compact"><div><span className="eyebrow">STUDY SIGNAL</span><h2>Needs your attention</h2></div><CircleHelp size={20}/></div>{open.slice(0, 3).map(q => <button className="focus-row" key={q.id} onClick={() => onNavigate(q.subject, 'questions')}><span className="question-dot"/><div><strong>{q.text}</strong><small>{subjects.find(s => s.id === q.subject)?.short || 'General'} · {q.name}</small></div><ChevronRight size={16}/></button>)}{!open.length && <p className="subtle">All study questions are resolved.</p>}<button className="text-button" onClick={() => onNavigate('questions')}>View all questions <ArrowRight size={15}/></button></section></div><section id="subject-grid"><div className="section-head"><div><h2>Your subjects</h2><p>Dedicated spaces for every classroom.</p></div><button className="button secondary" onClick={onCreate}><Plus size={16}/> Add subject</button></div><div className="subjects-grid">{subjects.map(s => { const ms = materials.filter(m => m.subject === s.id).length; const qs = open.filter(q => q.subject === s.id).length; return <button className="panel subject-card" key={s.id} onClick={() => onNavigate(s.id)}><div className="subject-top"><span className="subject-icon"><SubjectIcon subject={s} size={22}/></span><span className="code-label">{s.code}</span><ArrowUpRight className="card-arrow" size={18}/></div><h3>{s.name}</h3><p>{s.description}</p><div className="subject-footer"><span><FileText size={14}/>{ms} materials</span><span><MessageSquare size={14}/>{qs} open</span></div></button>; })}</div></section><section className="panel recent-panel"><div className="section-head compact"><h2>Recently shared</h2><button className="text-button" onClick={() => onNavigate('materials')}>All materials <ArrowRight size={15}/></button></div>{materials.slice(-3).reverse().map(m => <button className="recent-row" key={m.id} onClick={() => onMaterial(m)}><span className="file-icon"><FileText size={18}/></span><span className="recent-title"><strong>{m.name}</strong><small>{subjects.find(s => s.id === m.subject)?.short || 'General'} · {m.author}</small></span><span className="muted mono">{m.added}</span><ArrowUpRight size={16}/></button>)}</section></div>; }
+function Materials({ items, subjects, onUpload, onMaterial, subjectId = 'all' }) { const [query, setQuery] = useState(''); const [filter, setFilter] = useState('all'); const filtered = items.filter(m => (subjectId === 'all' ? filter === 'all' || m.subject === filter : m.subject === subjectId) && `${m.name} ${m.author} ${m.topic || ''}`.toLowerCase().includes(query.toLowerCase())); return <div className="materials-content"><div className="list-toolbar"><div className="search-field"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search study materials…" aria-label="Search study materials"/></div>{subjectId === 'all' && <select className="select" aria-label="Filter by subject" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All subjects</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.short}</option>)}</select>}<button className="button primary" onClick={() => onUpload(subjectId)}><Upload size={16}/> Upload</button></div>{!filtered.length ? <Empty icon={FolderOpen} title="No materials found" description="Share a note or try a different search to find your study resources." action="Upload material" onAction={() => onUpload(subjectId)}/> : <div className="file-list"><div className="table-head"><span>FILE NAME</span><span>SHARED BY</span><span>SIZE</span><span /></div>{filtered.map(m => <button className="file-row" key={m.id} onClick={() => onMaterial(m)}><span className="file-main"><span className="file-icon"><FileText size={19}/></span><span><strong>{m.name}</strong><small>{subjects.find(s => s.id === m.subject)?.short || 'General'} · {m.added}</small></span></span><span className="file-author"><Avatar name={m.author}/>{m.author}</span><span className="muted mono file-size">{formatSize(m.size)}</span><ArrowUpRight size={16}/></button>)}</div>}</div>; }
+function Questions({ items, subjects, onResolve, onAsk, onNavigate, onNew }) { const [filter, setFilter] = useState('open'); const [query, setQuery] = useState(''); const results = items.filter(q => q.kind === 'question' && (filter === 'all' || (filter === 'resolved' ? q.resolved : !q.resolved)) && q.text.toLowerCase().includes(query.toLowerCase())); return <div className="questions-content"><div className="list-toolbar"><div className="segmented" aria-label="Question status">{['open', 'resolved', 'all'].map(s => <button key={s} className={filter === s ? 'selected' : ''} aria-pressed={filter === s} onClick={() => setFilter(s)}>{s[0].toUpperCase() + s.slice(1)}</button>)}</div><div className="search-field question-search"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search questions" aria-label="Search questions"/></div>{onNew && <button className="button primary" onClick={onNew}><Plus size={16}/> Ask</button>}</div>{!results.length ? <Empty icon={CircleHelp} title="Nothing in this queue" description="New academic doubts appear here, separate from the regular conversation."/> : results.map(q => <article className="question-card" key={q.id}><div className="question-meta"><span className={`status-tag ${q.resolved ? 'resolved' : ''}`}><span className="status-dot"/>{q.resolved ? 'Resolved' : 'Open question'}</span><span>{subjects.find(s => s.id === q.subject)?.short || 'General'}</span><span className="mono">{q.time}</span></div><h3>{q.text}</h3><div className="question-actions"><div className="person"><Avatar name={q.name}/><span>{q.name}</span></div><div><button className="button secondary small" onClick={() => onAsk(q.subject, q.text)}><Sparkles size={15}/> Ask AI</button><button className="button ghost small" onClick={() => onResolve(q.id)}><Check size={16}/>{q.resolved ? 'Reopen' : 'Resolve'}</button></div></div></article>)}</div>; }
+function Chat({ subject, items, onSend, onUpload, onAsk, questionMode, onModeChange }) { const [draft, setDraft] = useState(''); const bottom = useRef(null); useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }); }, [items.length]); useEffect(() => { setDraft(''); }, [subject.id]); function submit(e) { e.preventDefault(); if (!draft.trim())
+    return; onSend(subject.id, draft.trim(), questionMode ? 'question' : 'chat'); setDraft(''); onModeChange(false); } return <div className="chat-body"><div className="chat-scroll"><div className="chat-date"><span />Today<span /></div>{!items.length && <Empty icon={MessageSquare} title="Start the conversation" description="Say hello to your classmates or share the first study question."/>}{items.map(m => <div className={`message ${m.kind === 'question' ? 'question-message' : ''}`} key={m.id}><Avatar name={m.name} size="medium"/><div className="message-content"><div className="message-meta"><strong>{m.name}</strong><span className="mono">{m.time}</span>{m.kind === 'question' && <span className="question-tag"><CircleHelp size={12}/> Study question</span>}</div><p>{m.text}</p>{m.kind === 'question' && <button className="text-button" onClick={() => onAsk(subject.id, m.text)}><Sparkles size={14}/> Find an answer <ArrowRight size={13}/></button>}</div></div>)}<div ref={bottom}/></div><form className="composer" onSubmit={submit}><div className="composer-mode"><button type="button" className={!questionMode ? 'selected' : ''} onClick={() => onModeChange(false)}><MessageCircle size={15}/> Conversation</button><button type="button" className={questionMode ? 'selected' : ''} onClick={() => onModeChange(true)}><CircleHelp size={15}/> Study question</button></div><textarea value={draft} onChange={e => setDraft(e.target.value)} aria-label={questionMode ? 'Your study question' : 'Your message'} placeholder={questionMode ? 'Ask a question about this subject…' : `Message ${subject.short}…`} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    e.preventDefault();
+    submit(e);
+} }} rows={2}/><div className="composer-foot"><IconButton icon={Upload} label="Upload a study material" onClick={() => onUpload(subject.id)}/><span className="muted composer-hint">Shift + Enter for a new line</span><button className="button primary small" type="submit" disabled={!draft.trim()}>{questionMode ? 'Post question' : 'Send'}<Send size={15}/></button></div></form></div>; }
+function AI({ subject, materials, question, onQuestion, onClose, onMaterial }) { const [draft, setDraft] = useState(''); const [answers, setAnswers] = useState([]); const [loading, setLoading] = useState(false); const timer = useRef(null); const lastRequest = useRef(null); const bottom = useRef(null); const scoped = useMemo(() => materials.filter(m => m.subject === subject.id), [materials, subject.id]); useEffect(() => { setAnswers([]); setDraft(''); setLoading(false); lastRequest.current = null; clearTimeout(timer.current); return () => clearTimeout(timer.current); }, [subject.id]); function ask(q) { q = q.trim(); if (!q || loading)
+    return; setDraft(''); setLoading(true); const id = uid(); setAnswers(a => [...a, { id, question: q, answer: null }]); timer.current = setTimeout(() => { setAnswers(a => a.map(x => x.id === id ? { ...x, answer: getDemoAnswer(q, scoped) } : x)); setLoading(false); }, 650); } useEffect(() => { if (question && question.subject === subject.id && question.id !== lastRequest.current) {
+    lastRequest.current = question.id;
+    ask(question.text);
+} }, [question, subject.id]); useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }); }, [answers, loading]); const suggested = subject.id === 'math' ? ['When is a matrix diagonalizable?', 'How do I find eigenvalues?'] : subject.id === 'python' ? ['What is the difference between lists and tuples?'] : subject.id === 'electronics' ? ['How does a bridge rectifier work?'] : subject.id === 'chem' ? ['What is corrosion?'] : []; return <aside className="ai-panel" aria-label="PaperLink AI assistant"><div className="ai-header"><div className="ai-mark"><Sparkles size={19}/></div><div><h3>PaperLink AI</h3><small>Subject intelligence</small></div><IconButton icon={X} label="Close AI assistant" onClick={onClose}/></div><div className="ai-scope"><span className="status-dot"/> {scoped.length} materials in context <span className="demo-badge">DEMO</span></div><div className="ai-scroll">{!answers.length && <div className="ai-welcome"><span className="eyebrow">YOUR NOTES, YOUR ANSWERS</span><h2>What are you<br />curious about?</h2><p>Try the local source-matching demo. It retrieves passages from sample text notes, not a live AI model.</p>{suggested.map(q => <button className="suggestion" key={q} onClick={() => ask(q)}>{q}<ArrowUpRight size={16}/></button>)}</div>}{answers.map(a => <div className="ai-turn" key={a.id}><div className="ai-user"><span>YOU</span><p>{a.question}</p></div>{a.answer ? <div className="ai-response"><div className="ai-response-label"><Sparkles size={14}/> SOURCE MATCH · DEMO</div><p>{a.answer.text}</p>{a.answer.sources.map(id => { const m = materials.find(x => x.id === id); return m && <button className="source-chip" key={id} onClick={() => onMaterial(m)}><FileText size={15}/><span>{m.name}</span><ArrowUpRight size={14}/></button>; })}</div> : <div className="skeleton" role="status" aria-label="Searching notes"><span /><span /><span /></div>}</div>)}<div ref={bottom}/></div><form className="ai-composer" onSubmit={e => { e.preventDefault(); ask(draft); }}><div className="ai-input"><textarea value={draft} rows={2} onChange={e => setDraft(e.target.value)} placeholder="Ask your shared notes…" aria-label="Ask the AI demo" onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    e.preventDefault();
+    ask(draft);
+} }}/><button className="button primary icon-only" type="submit" disabled={!draft.trim() || loading} aria-label="Submit question"><ArrowRight size={17}/></button></div><small>Local demonstration · Verify answers with your notes.</small></form></aside>; }
+function Workspace({ subject, tab, setTab, messages, materials, subjects, onSend, onUpload, onAsk, onResolve, onMaterial, question, aiOpen, setAiOpen }) { const [mode, setMode] = useState(false); useEffect(() => { setMode(false); }, [subject.id]); const ms = messages.filter(m => m.subject === subject.id); const docs = materials.filter(m => m.subject === subject.id); return <div className={`workspace-layout ${aiOpen ? 'with-ai' : ''}`}><section className="workspace-main"><div className="workspace-heading"><div className="workspace-title"><span className="subject-icon large"><SubjectIcon subject={subject} size={25}/></span><div><div className="eyebrow">{subject.code} / SUBJECT SPACE</div><h1>{subject.name}</h1><p>{subject.description}</p></div></div><button aria-label={aiOpen ? 'Hide AI assistant' : 'Open AI assistant'} className={`button ${aiOpen ? 'secondary' : 'primary'}`} onClick={() => setAiOpen(!aiOpen)}><Sparkles size={17}/><span>{aiOpen ? 'Hide AI' : 'Ask AI'}</span></button></div><div className="workspace-tabs" role="tablist" aria-label="Workspace sections">{[{ id: 'discussion', name: 'Discussion', icon: MessageSquare, count: 0 }, { id: 'questions', name: 'Study questions', icon: CircleHelp, count: ms.filter(m => m.kind === 'question' && !m.resolved).length }, { id: 'materials', name: 'Materials', icon: FolderOpen, count: docs.length }].map(t => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}><t.icon size={17}/>{t.name}{t.count > 0 && <span>{t.count}</span>}</button>)}</div><div className={`workspace-content ${tab === 'discussion' ? 'chat-container' : ''}`}>{tab === 'discussion' ? <Chat subject={subject} items={ms} onSend={onSend} onUpload={onUpload} onAsk={onAsk} questionMode={mode} onModeChange={setMode}/> : tab === 'questions' ? <Questions items={ms} subjects={subjects} onResolve={onResolve} onAsk={onAsk} onNew={() => { setMode(true); setTab('discussion'); }}/> : <Materials items={docs} subjects={subjects} subjectId={subject.id} onUpload={onUpload} onMaterial={onMaterial}/>}</div></section>{aiOpen && <AI key={subject.id} subject={subject} materials={materials} question={question} onClose={() => setAiOpen(false)} onMaterial={onMaterial}/>}</div>; }
+function CreateSubject({ onClose, onCreate }) { const [name, setName] = useState(''); const [code, setCode] = useState(''); const [description, setDescription] = useState(''); return <Dialog title="Create a subject" description="Keep a classroom’s discussions and materials in one dedicated space." onClose={onClose}><form className="form" onSubmit={e => { e.preventDefault(); if (name.trim())
+    onCreate({ id: uid(), name: name.trim(), short: name.trim(), code: code.trim().toUpperCase() || 'SUBJECT', description: description.trim() || 'A shared space for your classmates.', icon: 'hash', members: 1 }); }}><label>Subject name<input required maxLength={70} autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Data Structures"/></label><label>Course code <span>Optional</span><input maxLength={20} value={code} onChange={e => setCode(e.target.value)} placeholder="CS24102"/></label><label>Description <span>Optional</span><textarea maxLength={160} value={description} onChange={e => setDescription(e.target.value)} placeholder="What will you study together?" rows={3}/></label><div className="form-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={!name.trim()}><Plus size={16}/> Create workspace</button></div></form></Dialog>; }
+function UploadDialog({ subjects, initialSubject, onClose, onUpload }) { const [subject, setSubject] = useState(initialSubject === 'all' ? subjects[0]?.id || 'general' : initialSubject); const [file, setFile] = useState(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); async function submit(e) { e.preventDefault(); if (!file)
+    return; if (file.size > 2 * 1024 * 1024) {
+    setError('Choose a file smaller than 2 MB for this local demo.');
+    return;
+} setBusy(true); try {
+    const isText = /\.(txt|md|csv)$/i.test(file.name) || file.type.startsWith('text/');
+    const txt = isText ? await file.text() : null;
+    const data = await new Promise((res, rej) => { const reader = new FileReader(); reader.onload = () => res(reader.result); reader.onerror = rej; reader.readAsDataURL(file); });
+    onUpload({ id: uid(), subject, name: file.name, author: 'Sai Abhinav', size: file.size, kind: file.type, added: 'Today', text: txt, topic: file.name.toLowerCase(), data });
+}
+catch {
+    setError('Could not read this file. Please try again.');
+    setBusy(false);
+} } return <Dialog title="Share a study material" description="Files are stored in your current browser in demo mode. Text files can be searched by the local assistant." onClose={onClose}><form className="form" onSubmit={submit}><label>Subject<select value={subject} onChange={e => setSubject(e.target.value)}>{[general, ...subjects].map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="upload-zone"><Upload size={28}/><strong>{file ? file.name : 'Choose a file'}</strong><span>PDF, TXT, MD or other study file · Up to 2 MB</span><input type="file" aria-label="Choose study file" onChange={e => { setFile(e.target.files?.[0] || null); setError(''); }}/></label>{error && <p className="error" role="alert">{error}</p>}<div className="form-actions"><button className="button secondary" type="button" onClick={onClose}>Cancel</button><button className="button primary" disabled={!file || busy} type="submit"><Upload size={16}/>{busy ? 'Reading file…' : 'Share material'}</button></div></form></Dialog>; }
+function MaterialDetail({ material, onClose }) { function download() { const a = document.createElement('a'); let url = material.data; if (!url)
+    url = URL.createObjectURL(new Blob([material.text || ''], { type: 'text/plain' })); a.href = url; a.download = material.name; a.click(); if (!material.data)
+    setTimeout(() => URL.revokeObjectURL(url), 1000); } return <Dialog title={material.name} description={`Shared by ${material.author} · ${formatSize(material.size)}`} onClose={onClose} className="detail-dialog"><div className="material-preview">{material.text ? <pre>{material.text}</pre> : <Empty icon={FileText} title="File ready to download" description="This local demo does not extract or preview non-text documents."/>}</div><div className="form-actions"><button className="button secondary" onClick={onClose}>Close</button><button className="button primary" onClick={download}><ArrowDownToLine size={17}/> Download</button></div></Dialog>; }
+export default function App() { const [subjects, setSubjects] = usePersist('subjects', initialSubjects); const [messages, setMessages] = usePersist('messages', initialMessages); const [materials, setMaterials] = usePersist('materials', initialMaterials); const [page, setPage] = useState('overview'); const [tab, setTab] = useState('discussion'); const [collapsed, setCollapsed] = useState(false); const [mobile, setMobile] = useState(false); const [modal, setModal] = useState(null); const [toast, setToast] = useState(''); const [aiOpen, setAiOpen] = useState(true); const [question, setQuestion] = useState(null); const toastTimer = useRef(null); const mainRef = useRef(null); const current = page === 'general' ? general : subjects.find(s => s.id === page); const title = current?.name || navItems.find(n => n.id === page)?.label || 'Overview'; const unresolved = messages.filter(m => m.kind === 'question' && !m.resolved).length; function navigate(id, newTab = 'discussion') { setPage(id); setTab(newTab); setMobile(false); setQuestion(null); setAiOpen(id !== 'general' && window.matchMedia('(min-width:1051px)').matches); mainRef.current?.scrollTo({ top: 0 }); } function notify(text) { clearTimeout(toastTimer.current); setToast(text); toastTimer.current = setTimeout(() => setToast(''), 3300); } useEffect(() => () => clearTimeout(toastTimer.current), []); useEffect(() => { const handler = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    setModal(m => m?.type === 'command' ? null : { type: 'command' });
+} }; window.addEventListener('keydown', handler); return () => window.removeEventListener('keydown', handler); }, []); function ask(id, text) { if (page !== id)
+    navigate(id); setAiOpen(true); setQuestion({ id: uid(), subject: id, text }); } function create(s) { setSubjects(a => [...a, s]); setModal(null); navigate(s.id); notify('Subject workspace created'); } function send(subject, text, kind) { setMessages(m => [...m, { id: uid(), subject, text, kind, name: 'Sai Abhinav', initials: 'SA', time: timeNow(), resolved: false }]); if (kind === 'question')
+    notify('Study question added to the queue'); } function resolve(id) { const m = messages.find(q => q.id === id); setMessages(a => a.map(q => q.id === id ? { ...q, resolved: !q.resolved } : q)); notify(m?.resolved ? 'Question reopened' : 'Question marked resolved'); } function upload(m) { const next = [...materials, m]; let saved = true; try {
+    localStorage.setItem('paperlink-v1-materials', JSON.stringify(next));
+}
+catch {
+    saved = false;
+} setMaterials(next); setModal(null); notify(saved ? 'Study material shared locally' : 'Browser storage is full. This file is available until reload.'); } const openCreate = () => setModal({ type: 'create' }); const openUpload = id => setModal({ type: 'upload', subject: id }); const openMaterial = m => setModal({ type: 'material', material: m }); const commands = [...navItems.map(n => ({ id: n.id, label: n.label, description: 'Go to workspace', icon: n.icon, action: () => navigate(n.id) })), ...subjects.map(s => ({ id: s.id, label: s.name, description: s.code, icon: Hash, action: () => navigate(s.id) })), { id: 'create', label: 'Create a subject', description: 'New classroom workspace', icon: Plus, action: openCreate }, { id: 'upload', label: 'Upload material', description: 'Share study resources', icon: Upload, action: () => openUpload(current?.id || 'all') }, ...materials.map(m => ({ id: m.id, label: m.name, description: 'Open study material', icon: FileText, action: () => openMaterial(m) }))]; return <div className={`app-shell ${collapsed ? 'rail-collapsed' : ''}`}><a className="skip-link" href="#main-content">Skip to content</a><Sidebar page={page} subjects={subjects} unresolved={unresolved} onNavigate={navigate} onCreate={openCreate} collapsed={collapsed} onCollapse={() => setCollapsed(v => !v)} mobile={mobile} onMobileClose={() => setMobile(false)}/><div className="app-main"><Topbar title={title} onSearch={() => setModal({ type: 'command' })} onMenu={() => { setCollapsed(false); setMobile(true); }} onCreate={openCreate}/><main id="main-content" ref={mainRef} tabIndex={-1} className={`main-content ${current ? 'workspace-view' : ''}`}>{page === 'overview' ? <Overview subjects={subjects} materials={materials} messages={messages} onNavigate={navigate} onCreate={openCreate} onAI={() => { navigate(subjects[0]?.id || 'general'); setAiOpen(true); }} onMaterial={openMaterial}/> : page === 'materials' ? <div className="page-content"><div className="page-intro"><div><div className="eyebrow">SHARED KNOWLEDGE</div><h1>Study materials<span className="accent-text">.</span></h1><p>Every resource, organized by subject.</p></div></div><section className="panel list-panel"><Materials items={materials} subjects={subjects} onUpload={openUpload} onMaterial={openMaterial}/></section></div> : page === 'questions' ? <div className="page-content"><div className="page-intro"><div><div className="eyebrow">ACADEMIC DISCUSSIONS</div><h1>Study questions<span className="accent-text">.</span></h1><p>Keep important doubts visible instead of losing them in the chat.</p></div></div><section className="panel list-panel"><Questions items={messages} subjects={subjects} onResolve={resolve} onAsk={ask}/></section></div> : current ? <Workspace subject={current} tab={tab} setTab={setTab} messages={messages} materials={materials} subjects={subjects} onSend={send} onUpload={openUpload} onAsk={ask} onResolve={resolve} onMaterial={openMaterial} question={question} aiOpen={aiOpen} setAiOpen={setAiOpen}/> : null}</main></div>{modal?.type === 'command' && <CommandPalette commands={commands} onClose={() => setModal(null)}/>}{modal?.type === 'create' && <CreateSubject onClose={() => setModal(null)} onCreate={create}/>}{modal?.type === 'upload' && <UploadDialog subjects={subjects} initialSubject={modal.subject} onClose={() => setModal(null)} onUpload={upload}/>}{modal?.type === 'material' && <MaterialDetail material={modal.material} onClose={() => setModal(null)}/>}<Toast toast={toast} onClose={() => setToast('')}/></div>; }
