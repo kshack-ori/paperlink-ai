@@ -1,16 +1,21 @@
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from database import engine, Base, get_db
+from fastapi.middleware.cors import CORSMiddleware
+from datetime import datetime
+import secrets
+
 import models
 import schemas
+
 from security import (
     hash_password,
     verify_password,
     create_access_token,
     verify_access_token
 )
-from fastapi.middleware.cors import CORSMiddleware
 
 
 # Create database tables
@@ -41,7 +46,10 @@ app.add_middleware(
 )
 
 
-# Home route
+# ==========================================
+# HOME API
+# ==========================================
+
 @app.get("/")
 def home():
     return {
@@ -50,17 +58,21 @@ def home():
     }
 
 
-# Health check route
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
 
 
-# Student registration API
-@app.post("/register", response_model=schemas.UserResponse)
-def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
+# ==========================================
+# STUDENT REGISTRATION API
+# ==========================================
 
-    # Check whether email already exists
+@app.post("/register", response_model=schemas.UserResponse)
+def register_user(
+    user: schemas.UserCreate,
+    db: Session = Depends(get_db)
+):
+
     existing_user = db.query(models.User).filter(
         models.User.email == user.email
     ).first()
@@ -71,7 +83,6 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
             detail="Email already registered"
         )
 
-    # Check whether username already exists
     existing_username = db.query(models.User).filter(
         models.User.username == user.username
     ).first()
@@ -82,17 +93,14 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
             detail="Username already taken"
         )
 
-    # Hash password
     hashed_password = hash_password(user.password)
 
-    # Create new user
     new_user = models.User(
         username=user.username,
         email=user.email,
         hashed_password=hashed_password
     )
 
-    # Save user in database
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
@@ -100,16 +108,23 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
     return new_user
 
 
-# Student login API
+# ==========================================
+# STUDENT LOGIN API
+# ==========================================
+
 @app.post("/login")
-def login_user(user: schemas.UserLogin, db: Session = Depends(get_db)):
+def login_user(
+    user: schemas.UserLogin,
+    db: Session = Depends(get_db)
+):
 
     db_user = db.query(models.User).filter(
         models.User.email == user.email
     ).first()
 
     if not db_user or not verify_password(
-        user.password, db_user.hashed_password
+        user.password,
+        db_user.hashed_password
     ):
         raise HTTPException(
             status_code=401,
@@ -126,18 +141,23 @@ def login_user(user: schemas.UserLogin, db: Session = Depends(get_db)):
     }
 
 
-# OAuth2 login for Swagger Authorize
+# ==========================================
+# SWAGGER OAUTH2 LOGIN
+# ==========================================
+
 @app.post("/token")
 def login_for_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
+
     db_user = db.query(models.User).filter(
         models.User.email == form_data.username
     ).first()
 
     if not db_user or not verify_password(
-        form_data.password, db_user.hashed_password
+        form_data.password,
+        db_user.hashed_password
     ):
         raise HTTPException(
             status_code=401,
@@ -153,7 +173,11 @@ def login_for_access_token(
         "token_type": "bearer"
     }
 
-# Get current authenticated user
+
+# ==========================================
+# JWT AUTHENTICATION
+# ==========================================
+
 def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db)
@@ -180,9 +204,195 @@ def get_current_user(
     return user
 
 
-# Get current user API
+# ==========================================
+# GET CURRENT STUDENT
+# ==========================================
+
 @app.get("/me", response_model=schemas.UserResponse)
 def get_me(
     current_user: models.User = Depends(get_current_user)
 ):
     return current_user
+
+
+# ==========================================
+# WORKSPACE CREATION API
+# ==========================================
+
+@app.post(
+    "/workspaces",
+    response_model=schemas.WorkspaceResponse
+)
+def create_workspace(
+    workspace: schemas.WorkspaceCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    join_code = secrets.token_urlsafe(8)
+
+    new_workspace = models.Workspace(
+        name=workspace.name,
+        join_code=join_code,
+        created_by=current_user.id
+    )
+
+    try:
+        db.add(new_workspace)
+        db.flush()
+
+        # Automatically add creator as a member
+        member = models.WorkspaceMember(
+            workspace_id=new_workspace.id,
+            user_id=current_user.id
+        )
+
+        db.add(member)
+        db.commit()
+        db.refresh(new_workspace)
+
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create workspace"
+        )
+
+    return new_workspace
+
+
+# ==========================================
+# WORKSPACE JOINING API
+# ==========================================
+
+@app.post("/workspaces/join")
+def join_workspace(
+    data: schemas.WorkspaceJoin,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.join_code == data.join_code
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    existing_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace.id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if existing_member:
+        raise HTTPException(
+            status_code=400,
+            detail="You are already a member"
+        )
+
+    new_member = models.WorkspaceMember(
+        workspace_id=workspace.id,
+        user_id=current_user.id
+    )
+
+    db.add(new_member)
+    db.commit()
+
+    return {
+        "message": "Successfully joined workspace",
+        "workspace_id": workspace.id,
+        "workspace_name": workspace.name
+    }
+
+    # ==========================================
+# SEND MESSAGE API
+# ==========================================
+
+@app.post("/workspaces/{workspace_id}/messages")
+def send_message(
+    workspace_id: int,
+    data: schemas.MessageCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    new_message = models.Message(
+        workspace_id=workspace_id,
+        sender_id=current_user.id,
+        content=data.content
+    )
+
+    db.add(new_message)
+    db.commit()
+    db.refresh(new_message)
+
+    return {
+        "message": "Message sent successfully",
+        "data": new_message
+    }
+
+
+# ==========================================
+# GET MESSAGES API
+# ==========================================
+
+@app.get("/workspaces/{workspace_id}/messages")
+def get_messages(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    messages = db.query(models.Message).filter(
+        models.Message.workspace_id == workspace_id
+    ).order_by(
+        models.Message.created_at,
+        models.Message.id
+    ).all()
+
+    return messages
