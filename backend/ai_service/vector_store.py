@@ -35,7 +35,9 @@ def store_chunks(
     """
 
     if len(chunks) != len(embeddings):
-        raise ValueError("Chunks and embeddings must have the same length.")
+        raise ValueError(
+            "Chunks and embeddings must have the same length."
+        )
 
     if not chunks:
         return
@@ -62,6 +64,7 @@ def store_chunks(
         ]
     )
 
+
 def search_chunks(
     workspace_id: int,
     query_embedding: list[float],
@@ -73,21 +76,44 @@ def search_chunks(
     Optionally restrict search to selected materials.
     """
 
+    if top_k <= 0:
+        raise ValueError("top_k must be greater than zero.")
+
     collection = get_collection(workspace_id)
 
-    if collection.count() == 0:
+    if material_ids is not None and not material_ids:
         return []
 
     where = None
 
-    if material_ids:
-        where = {"material_id": {"$in": material_ids}}
+    if material_ids is not None:
+        where = {
+            "material_id": {
+                "$in": material_ids
+            }
+        }
 
+    # Count matching chunks using get().
+    matching_results = collection.get(
+        where=where,
+        include=["metadatas"]
+    )
+
+    matching_count = len(matching_results["ids"])
+
+    if matching_count == 0:
+        return []
+
+    # Retrieve only the matching chunks.
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(top_k, collection.count()),
+        n_results=min(top_k, matching_count),
         where=where,
-        include=["documents", "metadatas", "distances"]
+        include=[
+            "documents",
+            "metadatas",
+            "distances"
+        ]
     )
 
     return results
