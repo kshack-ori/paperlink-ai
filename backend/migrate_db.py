@@ -7,6 +7,55 @@ connection = sqlite3.connect(DB_NAME)
 cursor = connection.cursor()
 
 try:
+        # Add material status column
+    material_columns = [
+        row[1] for row in cursor.execute(
+            "PRAGMA table_info(materials)"
+        ).fetchall()
+    ]
+
+    if "status" not in material_columns:
+        cursor.execute(
+            """
+            ALTER TABLE materials
+            ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'pending'
+            """
+        )
+
+    if "error_message" not in material_columns:
+        cursor.execute(
+            """
+            ALTER TABLE materials
+            ADD COLUMN error_message VARCHAR(1000)
+            """
+        )
+        # Add role column to workspace members
+    member_columns = [
+        row[1] for row in cursor.execute(
+            "PRAGMA table_info(workspace_members)"
+        ).fetchall()
+    ]
+
+    if "role" not in member_columns:
+        cursor.execute(
+            """
+            ALTER TABLE workspace_members
+            ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'member'
+            """
+        )
+
+    # Assign admin role to workspace creators
+    cursor.execute(
+        """
+        UPDATE workspace_members
+        SET role = 'admin'
+        WHERE user_id IN (
+            SELECT created_by
+            FROM workspaces
+            WHERE workspaces.id = workspace_members.workspace_id
+        )
+        """
+    )
     # Check existing channel columns
     channel_columns = [
         row[1] for row in cursor.execute(
@@ -90,4 +139,3 @@ except Exception as error:
 
 finally:
     connection.close()
-    

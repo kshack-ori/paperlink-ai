@@ -261,10 +261,10 @@ def create_workspace(
         db.flush()
 
         member = models.WorkspaceMember(
-            workspace_id=new_workspace.id,
-            user_id=current_user.id
-        )
-
+    workspace_id=new_workspace.id,
+    user_id=current_user.id,
+    role="admin"
+)
         general_channel = models.Channel(
             workspace_id=new_workspace.id,
             name="General"
@@ -296,7 +296,6 @@ def join_workspace(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
     workspace = db.query(models.Workspace).filter(
         models.Workspace.join_code == data.join_code
     ).first()
@@ -320,7 +319,8 @@ def join_workspace(
 
     new_member = models.WorkspaceMember(
         workspace_id=workspace.id,
-        user_id=current_user.id
+        user_id=current_user.id,
+        role="member"
     )
 
     db.add(new_member)
@@ -395,7 +395,61 @@ def get_workspace(
 
     return workspace
 
-    # ==========================================
+
+# ==========================================
+# GET WORKSPACE MEMBERS API
+# ==========================================
+
+@app.get("/workspaces/{workspace_id}/members")
+def get_workspace_members(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    members = db.query(
+        models.WorkspaceMember,
+        models.User
+    ).join(
+        models.User,
+        models.WorkspaceMember.user_id == models.User.id
+    ).filter(
+        models.WorkspaceMember.workspace_id == workspace_id
+    ).all()
+
+    return [
+        {
+            "user_id": member.user_id,
+            "username": user.username,
+            "email": user.email,
+            "role": member.role,
+            "joined_at": member.joined_at
+        }
+        for member, user in members
+    ]
+
+# ==========================================
 # CREATE CHANNEL API
 # ==========================================
 
@@ -960,3 +1014,53 @@ def delete_material(
     db.commit()
 
     return {"message": "Material deleted successfully"}
+
+    # ==========================================
+# UPDATE MATERIAL STATUS API
+# ==================================done
+========
+
+@app.patch("/materials/{material_id}/status")
+def update_material_status(
+    material_id: int,
+    data: schemas.MaterialStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    material = db.query(models.Material).filter(
+        models.Material.id == material_id
+    ).first()
+
+    if not material:
+        raise HTTPException(
+            status_code=404,
+            detail="Material not found"
+        )
+
+    # Only workspace admins can update material status
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == material.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member or member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can update material status"
+        )
+
+    material.status = data.status
+    material.error_message = (
+        data.error_message if data.status == "failed" else None
+    )
+
+    db.commit()
+    db.refresh(material)
+
+    return {
+        "message": "Material status updated successfully",
+        "material_id": material.id,
+        "status": material.status,
+        "error_message": material.error_message
+    }

@@ -82,9 +82,8 @@ class MessageResponse(BaseModel):
     class Config:
         from_attributes = True
 
-        # ==========================================
+
 # MATERIAL SCHEMAS
-# ==========================================
 
 class MaterialResponse(BaseModel):
     id: int
@@ -94,6 +93,13 @@ class MaterialResponse(BaseModel):
     filename: str
     file_type: str
     uploaded_at: datetime
+    status: str
+    error_message: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+class MaterialStatusUpdate(BaseModel):
+    status: Literal["pending", "processing", "ready", "failed"]
+    error_message: Optional[str] = None
