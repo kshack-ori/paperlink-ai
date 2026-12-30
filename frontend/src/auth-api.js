@@ -34,8 +34,12 @@ export async function register({ username, email, password }, fetcher) {
 
 export async function login({ email, password }, fetcher) {
   const data = await apiRequest('/login', { method: 'POST', body: { email, password }, fetcher });
-  if (typeof data?.access_token !== 'string' || !data.access_token || data?.token_type?.toLowerCase() !== 'bearer' || data?.user?.id == null || typeof data?.user?.username !== 'string' || !data.user.username.trim() || typeof data?.user?.email !== 'string') {
-    throw new Error('Login response does not match the agreed API contract. Ask your backend teammate.');
+  if (typeof data?.access_token !== 'string' || !data.access_token || data?.token_type?.toLowerCase() !== 'bearer') {
+    throw new Error('The backend did not return a valid bearer token.');
   }
-  return { token: data.access_token, user: { id: data.user.id, username: data.user.username, email: data.user.email } };
+  const user = await apiRequest('/me', { token: data.access_token, fetcher });
+  if (user?.id == null || typeof user?.username !== 'string' || !user.username.trim() || typeof user?.email !== 'string') {
+    throw new Error('The backend returned an invalid user profile.');
+  }
+  return { token: data.access_token, user: { id: user.id, username: user.username, email: user.email } };
 }

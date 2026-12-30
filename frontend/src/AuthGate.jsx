@@ -66,7 +66,7 @@ export default function AuthGate() {
     try {
       if (creating) {
         await register({ username: username.trim(), email: email.trim(), password });
-        switchMode('login'); setNotice('Account created. Sign in when the login API is ready.');
+        switchMode('login'); setNotice('Account created. Sign in to enter your workspace.');
       } else {
         const result = await login({ email: email.trim(), password });
         clearCredentials(); setSession({ ...result, demo: false });
