@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -6,6 +7,7 @@ from database import engine, Base, get_db
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 import secrets
+import os
 
 import models
 import schemas
@@ -18,11 +20,17 @@ from security import (
 )
 
 
-# Create database tables
+# ==========================================
+# CREATE DATABASE TABLES
+# ==========================================
+
 Base.metadata.create_all(bind=engine)
 
 
-# Create FastAPI application
+# ==========================================
+# CREATE FASTAPI APPLICATION
+# ==========================================
+
 app = FastAPI(
     title="PaperLink AI",
     description="Academic collaboration and AI assistance platform",
@@ -33,12 +41,24 @@ app = FastAPI(
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 
-# CORS configuration
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
+
+allowed_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:5173,"
+    "http://127.0.0.1:5173,"
+    "http://localhost:4173,"
+    "http://127.0.0.1:4173"
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
+        origin.strip()
+        for origin in allowed_origins.split(",")
+        if origin.strip()
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -228,7 +248,6 @@ def create_workspace(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
     join_code = secrets.token_urlsafe(8)
 
     new_workspace = models.Workspace(
@@ -241,13 +260,19 @@ def create_workspace(
         db.add(new_workspace)
         db.flush()
 
-        # Automatically add creator as a member
         member = models.WorkspaceMember(
+    workspace_id=new_workspace.id,
+    user_id=current_user.id,
+    role="admin"
+)
+        general_channel = models.Channel(
             workspace_id=new_workspace.id,
-            user_id=current_user.id
+            name="General"
         )
 
         db.add(member)
+        db.add(general_channel)
+
         db.commit()
         db.refresh(new_workspace)
 
@@ -271,7 +296,6 @@ def join_workspace(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
     workspace = db.query(models.Workspace).filter(
         models.Workspace.join_code == data.join_code
     ).first()
@@ -295,7 +319,8 @@ def join_workspace(
 
     new_member = models.WorkspaceMember(
         workspace_id=workspace.id,
-        user_id=current_user.id
+        user_id=current_user.id,
+        role="member"
     )
 
     db.add(new_member)
@@ -307,7 +332,290 @@ def join_workspace(
         "workspace_name": workspace.name
     }
 
-    # ==========================================
+
+# ==========================================
+# GET ALL WORKSPACES API
+# ==========================================
+
+@app.get(
+    "/workspaces",
+    response_model=list[schemas.WorkspaceResponse]
+)
+def get_workspaces(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspaces = db.query(models.Workspace).join(
+        models.WorkspaceMember,
+        models.Workspace.id == models.WorkspaceMember.workspace_id
+    ).filter(
+        models.WorkspaceMember.user_id == current_user.id
+    ).order_by(
+        models.Workspace.created_at.desc()
+    ).all()
+
+    return workspaces
+
+
+# ==========================================
+# GET SINGLE WORKSPACE API
+# ==========================================
+
+@app.get(
+    "/workspaces/{workspace_id}",
+    response_model=schemas.WorkspaceResponse
+)
+def get_workspace(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    return workspace
+
+
+# ==========================================
+# GET WORKSPACE MEMBERS API
+# ==========================================
+
+@app.get("/workspaces/{workspace_id}/members")
+def get_workspace_members(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    members = db.query(
+        models.WorkspaceMember,
+        models.User
+    ).join(
+        models.User,
+        models.WorkspaceMember.user_id == models.User.id
+    ).filter(
+        models.WorkspaceMember.workspace_id == workspace_id
+    ).all()
+
+    return [
+        {
+            "user_id": member.user_id,
+            "username": user.username,
+            "email": user.email,
+            "role": member.role,
+            "joined_at": member.joined_at
+        }
+        for member, user in members
+    ]
+
+# ==========================================
+# CREATE CHANNEL API
+# ==========================================
+
+@app.post(
+    "/workspaces/{workspace_id}/channels",
+    response_model=schemas.ChannelResponse
+)
+def create_channel(
+    workspace_id: int,
+    data: schemas.ChannelCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    channel = models.Channel(
+        workspace_id=workspace_id,
+        name=data.name.strip()
+    )
+
+    if not channel.name:
+        raise HTTPException(status_code=400, detail="Channel name required")
+
+    db.add(channel)
+
+    try:
+        db.commit()
+        db.refresh(channel)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Channel already exists")
+
+    return channel
+
+
+# ==========================================
+# GET ALL CHANNELS API
+# ==========================================
+
+@app.get(
+    "/workspaces/{workspace_id}/channels",
+    response_model=list[schemas.ChannelResponse]
+)
+def get_channels(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    return db.query(models.Channel).filter(
+        models.Channel.workspace_id == workspace_id
+    ).all()
+
+
+# ==========================================
+# RENAME CHANNEL API
+# ==========================================
+
+@app.put(
+    "/workspaces/{workspace_id}/channels/{channel_id}",
+    response_model=schemas.ChannelResponse
+)
+def rename_channel(
+    workspace_id: int,
+    channel_id: int,
+    data: schemas.ChannelCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    if not data.name.strip():
+        raise HTTPException(status_code=400, detail="Channel name required")
+
+    channel.name = data.name.strip()
+
+    try:
+        db.commit()
+        db.refresh(channel)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Channel name already exists")
+
+    return channel
+
+
+# ==========================================
+# DELETE CHANNEL API
+# ==========================================
+
+@app.delete("/workspaces/{workspace_id}/channels/{channel_id}")
+def delete_channel(
+    workspace_id: int,
+    channel_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    if channel.name.lower() == "general":
+        raise HTTPException(
+            status_code=400,
+            detail="General channel cannot be deleted"
+        )
+
+    materials = db.query(models.Material).filter(
+        models.Material.channel_id == channel_id
+    ).first()
+
+    if materials:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete channel containing materials"
+        )
+
+    db.query(models.Message).filter(
+        models.Message.channel_id == channel_id
+    ).update({"channel_id": None})
+
+    db.delete(channel)
+    db.commit()
+
+    return {"message": "Channel deleted successfully"}
+
+# ==========================================
 # SEND MESSAGE API
 # ==========================================
 
@@ -318,17 +626,6 @@ def send_message(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
-    workspace = db.query(models.Workspace).filter(
-        models.Workspace.id == workspace_id
-    ).first()
-
-    if not workspace:
-        raise HTTPException(
-            status_code=404,
-            detail="Workspace not found"
-        )
-
     member = db.query(models.WorkspaceMember).filter(
         models.WorkspaceMember.workspace_id == workspace_id,
         models.WorkspaceMember.user_id == current_user.id
@@ -337,13 +634,38 @@ def send_message(
     if not member:
         raise HTTPException(
             status_code=403,
-            detail="You are not a member of this workspace"
+            detail="Not a workspace member"
         )
+
+    if data.channel_id is not None:
+        channel = db.query(models.Channel).filter(
+            models.Channel.id == data.channel_id,
+            models.Channel.workspace_id == workspace_id
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="Channel not found"
+            )
+    else:
+        channel = db.query(models.Channel).filter(
+            models.Channel.workspace_id == workspace_id,
+            models.Channel.name == "General"
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="General channel not found"
+            )
 
     new_message = models.Message(
         workspace_id=workspace_id,
+        channel_id=channel.id,
         sender_id=current_user.id,
-        content=data.content
+        content=data.content,
+        category=data.category
     )
 
     db.add(new_message)
@@ -352,9 +674,17 @@ def send_message(
 
     return {
         "message": "Message sent successfully",
-        "data": new_message
+        "data": {
+            "id": new_message.id,
+            "workspace_id": new_message.workspace_id,
+            "channel_id": new_message.channel_id,
+            "sender_id": new_message.sender_id,
+            "sender_username": current_user.username,
+            "content": new_message.content,
+            "category": new_message.category,
+            "created_at": new_message.created_at
+        }
     }
-
 
 # ==========================================
 # GET MESSAGES API
@@ -363,20 +693,11 @@ def send_message(
 @app.get("/workspaces/{workspace_id}/messages")
 def get_messages(
     workspace_id: int,
+    channel_id: int = None,
+    category: str = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
-    workspace = db.query(models.Workspace).filter(
-        models.Workspace.id == workspace_id
-    ).first()
-
-    if not workspace:
-        raise HTTPException(
-            status_code=404,
-            detail="Workspace not found"
-        )
-
     member = db.query(models.WorkspaceMember).filter(
         models.WorkspaceMember.workspace_id == workspace_id,
         models.WorkspaceMember.user_id == current_user.id
@@ -385,14 +706,360 @@ def get_messages(
     if not member:
         raise HTTPException(
             status_code=403,
-            detail="You are not a member of this workspace"
+            detail="Not a workspace member"
         )
 
-    messages = db.query(models.Message).filter(
+    query = db.query(
+        models.Message,
+        models.User.username
+    ).join(
+        models.User,
+        models.Message.sender_id == models.User.id
+    ).filter(
         models.Message.workspace_id == workspace_id
-    ).order_by(
+    )
+
+    if channel_id is not None:
+        channel = db.query(models.Channel).filter(
+            models.Channel.id == channel_id,
+            models.Channel.workspace_id == workspace_id
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="Channel not found"
+            )
+
+        query = query.filter(
+            models.Message.channel_id == channel_id
+        )
+
+    if category is not None:
+        if category not in ["academic", "social"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid category"
+            )
+
+        query = query.filter(
+            models.Message.category == category
+        )
+
+    results = query.order_by(
         models.Message.created_at,
         models.Message.id
     ).all()
 
-    return messages
+    return [
+        {
+            "id": message.id,
+            "workspace_id": message.workspace_id,
+            "channel_id": message.channel_id,
+            "sender_id": message.sender_id,
+            "sender_username": username,
+            "content": message.content,
+            "category": message.category,
+            "created_at": message.created_at
+        }
+        for message, username in results
+    ]
+
+
+# ==========================================
+# MATERIAL UPLOAD API
+# ==========================================
+
+@app.post(
+    "/workspaces/{workspace_id}/materials/upload",
+    response_model=schemas.MaterialResponse
+)
+def upload_material(
+    workspace_id: int,
+    channel_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    # Check workspace membership
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    # Check subject channel
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(
+            status_code=404,
+            detail="Channel not found"
+        )
+
+    # Allowed file types
+    allowed_types = {
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".png",
+        ".jpg",
+        ".jpeg"
+    }
+
+    original_name = os.path.basename(file.filename or "")
+    extension = os.path.splitext(original_name)[1].lower()
+
+    if extension not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="File type not supported"
+        )
+
+    # Limit file size to 10 MB
+    content = file.file.read(10 * 1024 * 1024 + 1)
+
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="File size must not exceed 10 MB"
+        )
+
+    # Create upload directory
+    upload_dir = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "uploads"
+    )
+
+    os.makedirs(upload_dir, exist_ok=True)
+
+    # Generate a unique filename
+    stored_name = secrets.token_hex(16) + extension
+    file_path = os.path.join(upload_dir, stored_name)
+
+    try:
+        with open(file_path, "wb") as saved_file:
+            saved_file.write(content)
+
+        material = models.Material(
+            workspace_id=workspace_id,
+            channel_id=channel_id,
+            uploader_id=current_user.id,
+            filename=original_name,
+            file_path=file_path,
+            file_type=extension
+        )
+
+        db.add(material)
+        db.commit()
+        db.refresh(material)
+
+        return material
+
+    except Exception:
+        db.rollback()
+
+        if os.path.exists(file_path):
+            os.remove(file_path)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Material upload failed"
+        )
+
+    finally:
+        file.file.close()
+
+        # ==========================================
+# GET ALL MATERIALS API
+# ==========================================
+
+@app.get(
+    "/workspaces/{workspace_id}/materials",
+    response_model=list[schemas.MaterialResponse]
+)
+def get_materials(
+    workspace_id: int,
+    channel_id: int = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    query = db.query(models.Material).filter(
+        models.Material.workspace_id == workspace_id
+    )
+
+    if channel_id is not None:
+        channel = db.query(models.Channel).filter(
+            models.Channel.id == channel_id,
+            models.Channel.workspace_id == workspace_id
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="Channel not found in this workspace"
+            )
+
+        query = query.filter(
+            models.Material.channel_id == channel_id
+        )
+
+    return query.order_by(
+        models.Material.uploaded_at.desc()
+    ).all()
+
+    # ==========================================
+# DOWNLOAD MATERIAL API
+# ==========================================
+
+@app.get("/materials/{material_id}/download")
+def download_material(
+    material_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    material = db.query(models.Material).filter(
+        models.Material.id == material_id
+    ).first()
+
+    if not material:
+        raise HTTPException(
+            status_code=404,
+            detail="Material not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == material.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    if not os.path.exists(material.file_path):
+        raise HTTPException(
+            status_code=404,
+            detail="File not found"
+        )
+
+    return FileResponse(
+        path=material.file_path,
+        filename=material.filename
+    )
+
+    # ==========================================
+# DELETE MATERIAL API
+# ==========================================
+
+@app.delete("/materials/{material_id}")
+def delete_material(
+    material_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    material = db.query(models.Material).filter(
+        models.Material.id == material_id
+    ).first()
+
+    if not material:
+        raise HTTPException(
+            status_code=404,
+            detail="Material not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == material.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    if material.uploader_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the uploader can delete this material"
+        )
+
+    if os.path.exists(material.file_path):
+        os.remove(material.file_path)
+
+    db.delete(material)
+    db.commit()
+
+    return {"message": "Material deleted successfully"}
+
+    # ==========================================
+# UPDATE MATERIAL STATUS API
+# ==================================done
+
+@app.patch("/materials/{material_id}/status")
+def update_material_status(
+    material_id: int,
+    data: schemas.MaterialStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    material = db.query(models.Material).filter(
+        models.Material.id == material_id
+    ).first()
+
+    if not material:
+        raise HTTPException(
+            status_code=404,
+            detail="Material not found"
+        )
+
+    # Only workspace admins can update material status
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == material.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member or member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can update material status"
+        )
+
+    material.status = data.status
+    material.error_message = (
+        data.error_message if data.status == "failed" else None
+    )
+
+    db.commit()
+    db.refresh(material)
+
+    return {
+        "message": "Material status updated successfully",
+        "material_id": material.id,
+        "status": material.status,
+        "error_message": material.error_message
+    }

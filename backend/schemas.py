@@ -1,15 +1,16 @@
 from pydantic import BaseModel, Field
 from datetime import datetime
+from typing import Optional, Literal
 
 
-# Student Registration
+# USER SCHEMAS
+
 class UserCreate(BaseModel):
-    username: str
+    username: str = Field(min_length=3, max_length=50)
     email: str
-    password: str
+    password: str = Field(min_length=6)
 
 
-# Student Response
 class UserResponse(BaseModel):
     id: int
     username: str
@@ -19,23 +20,21 @@ class UserResponse(BaseModel):
         from_attributes = True
 
 
-# Student Login
 class UserLogin(BaseModel):
     email: str
     password: str
 
 
-# Workspace Creation
+# WORKSPACE SCHEMAS
+
 class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-# Workspace Joining
 class WorkspaceJoin(BaseModel):
     join_code: str
 
 
-# Workspace Response
 class WorkspaceResponse(BaseModel):
     id: int
     name: str
@@ -47,18 +46,60 @@ class WorkspaceResponse(BaseModel):
         from_attributes = True
 
 
-# Send Message
-class MessageCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=5000)
+# CHANNEL SCHEMAS
+
+class ChannelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
 
 
-# Message Response
-class MessageResponse(BaseModel):
+class ChannelResponse(BaseModel):
     id: int
     workspace_id: int
-    sender_id: int
-    content: str
+    name: str
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+# MESSAGE SCHEMAS
+
+class MessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=5000)
+    channel_id: Optional[int] = None
+    category: Literal["academic", "social"] = "social"
+
+
+class MessageResponse(BaseModel):
+    id: int
+    workspace_id: int
+    channel_id: Optional[int] = None
+    sender_id: int
+    content: str
+    category: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# MATERIAL SCHEMAS
+
+class MaterialResponse(BaseModel):
+    id: int
+    workspace_id: int
+    channel_id: int
+    uploader_id: int
+    filename: str
+    file_type: str
+    uploaded_at: datetime
+    status: str
+    error_message: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class MaterialStatusUpdate(BaseModel):
+    status: Literal["pending", "processing", "ready", "failed"]
+    error_message: Optional[str] = None
