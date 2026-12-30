@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Eye, EyeOff, FileText, LoaderCircle, LockKeyhole, Mail, MessageSquare, Pause, Play, Sparkles, UserRound } from 'lucide-react';
 import WorkspaceGate from './WorkspaceGate.jsx';
-import { login, register } from './auth-api.js';
+import { login, register, apiRequest } from './auth-api.js';
 import './auth.css';
 
 const modules = [
@@ -34,6 +34,7 @@ function Field({ label, icon: Icon, children, hint }) {
 export default function AuthGate() {
   const [mode, setMode] = useState('login');
   const [session, setSession] = useState(null);
+  const [restoring, setRestoring] = useState(true);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,6 +47,51 @@ export default function AuthGate() {
   const cardRef = useRef(null);
   const creating = mode === 'register';
   useEffect(() => {
+  let alive = true;
+
+  async function restoreSession() {
+    try {
+      const saved = sessionStorage.getItem(
+        'paperlink_session'
+      );
+
+      if (!saved) return;
+
+      const stored = JSON.parse(saved);
+
+      if (!stored.token) {
+        throw new Error('Invalid session');
+      }
+
+      const user = await apiRequest('/me', {
+        token: stored.token
+      });
+
+      if (alive) {
+        setSession({
+          token: stored.token,
+          user,
+          demo: false
+        });
+      }
+    } catch {
+      if (alive) {
+        sessionStorage.removeItem('paperlink_session');
+      }
+    } finally {
+      if (alive) {
+        setRestoring(false);
+      }
+    }
+  }
+
+  restoreSession();
+
+  return () => {
+    alive = false;
+  };
+}, []);
+  useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onChange = e => { if (e.matches) setMotion(false); };
     query.addEventListener('change', onChange);
@@ -56,7 +102,12 @@ export default function AuthGate() {
     setMode(next); setPassword(''); setConfirm(''); setShow(false); setError(''); setNotice('');
   }
   function clearCredentials() { setPassword(''); setConfirm(''); setShow(false); setError(''); setNotice(''); }
-  function logout() { clearCredentials(); setSession(null); setMode('login'); }
+  function logout() {
+  sessionStorage.removeItem('paperlink_session');
+  clearCredentials();
+  setSession(null);
+  setMode('login');
+}
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
@@ -69,7 +120,13 @@ export default function AuthGate() {
         switchMode('login'); setNotice('Account created. Sign in to enter your workspace.');
       } else {
         const result = await login({ email: email.trim(), password });
-        clearCredentials(); setSession({ ...result, demo: false });
+        sessionStorage.setItem(
+  'paperlink_session',
+  JSON.stringify({ token: result.token })
+);
+
+clearCredentials();
+setSession({ ...result, demo: false });
       }
     } catch (err) { setError(err.message || 'Something went wrong. Please try again.'); }
     finally { setBusy(false); }
@@ -81,6 +138,27 @@ export default function AuthGate() {
     cardRef.current.style.setProperty('--spot-x', `${e.clientX - rect.left}px`);
     cardRef.current.style.setProperty('--spot-y', `${e.clientY - rect.top}px`);
   }
+  if (restoring) {
+  return (
+    <main
+      className="aurora-auth"
+      style={{
+        display: 'grid',
+        placeItems: 'center',
+        minHeight: '100vh'
+      }}
+    >
+      <div style={{ textAlign: 'center' }}>
+        <LoaderCircle
+          size={36}
+          className="aurora-spinner"
+        />
+        <h2>PaperLink AI</h2>
+        <p>Restoring your session...</p>
+      </div>
+    </main>
+  );
+}
   if (session) return <WorkspaceGate key={session.demo ? 'demo' : `user-${session.user.id}`} session={session} onLogout={logout}/>;
   return <main className={`aurora-auth ${motion ? '' : 'aurora-still'}`}>
     <Atmosphere/>
