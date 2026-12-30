@@ -247,7 +247,6 @@ def create_workspace(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
     join_code = secrets.token_urlsafe(8)
 
     new_workspace = models.Workspace(
@@ -260,13 +259,19 @@ def create_workspace(
         db.add(new_workspace)
         db.flush()
 
-        # Automatically add creator as a member
         member = models.WorkspaceMember(
             workspace_id=new_workspace.id,
             user_id=current_user.id
         )
 
+        general_channel = models.Channel(
+            workspace_id=new_workspace.id,
+            name="General"
+        )
+
         db.add(member)
+        db.add(general_channel)
+
         db.commit()
         db.refresh(new_workspace)
 
@@ -389,6 +394,155 @@ def get_workspace(
 
     return workspace
 
+    # ==========================================
+# CREATE CHANNEL API
+# ==========================================
+
+@app.post(
+    "/workspaces/{workspace_id}/channels",
+    response_model=schemas.ChannelResponse
+)
+def create_channel(
+    workspace_id: int,
+    data: schemas.ChannelCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    channel = models.Channel(
+        workspace_id=workspace_id,
+        name=data.name.strip()
+    )
+
+    if not channel.name:
+        raise HTTPException(status_code=400, detail="Channel name required")
+
+    db.add(channel)
+
+    try:
+        db.commit()
+        db.refresh(channel)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Channel already exists")
+
+    return channel
+
+
+# ==========================================
+# GET ALL CHANNELS API
+# ==========================================
+
+@app.get(
+    "/workspaces/{workspace_id}/channels",
+    response_model=list[schemas.ChannelResponse]
+)
+def get_channels(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    return db.query(models.Channel).filter(
+        models.Channel.workspace_id == workspace_id
+    ).all()
+
+
+# ==========================================
+# RENAME CHANNEL API
+# ==========================================
+
+@app.put(
+    "/workspaces/{workspace_id}/channels/{channel_id}",
+    response_model=schemas.ChannelResponse
+)
+def rename_channel(
+    workspace_id: int,
+    channel_id: int,
+    data: schemas.ChannelCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    if not data.name.strip():
+        raise HTTPException(status_code=400, detail="Channel name required")
+
+    channel.name = data.name.strip()
+
+    try:
+        db.commit()
+        db.refresh(channel)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Channel name already exists")
+
+    return channel
+
+
+# ==========================================
+# DELETE CHANNEL API
+# ==========================================
+
+@app.delete("/workspaces/{workspace_id}/channels/{channel_id}")
+def delete_channel(
+    workspace_id: int,
+    channel_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a workspace member")
+
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    if channel.name.lower() == "general":
+        raise HTTPException(status_code=400, detail="General channel cannot be deleted")
+
+    db.delete(channel)
+    db.commit()
+
+    return {"message": "Channel deleted successfully"}
+
 
 # ==========================================
 # SEND MESSAGE API
@@ -401,17 +555,6 @@ def send_message(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
-    workspace = db.query(models.Workspace).filter(
-        models.Workspace.id == workspace_id
-    ).first()
-
-    if not workspace:
-        raise HTTPException(
-            status_code=404,
-            detail="Workspace not found"
-        )
-
     member = db.query(models.WorkspaceMember).filter(
         models.WorkspaceMember.workspace_id == workspace_id,
         models.WorkspaceMember.user_id == current_user.id
@@ -420,13 +563,38 @@ def send_message(
     if not member:
         raise HTTPException(
             status_code=403,
-            detail="You are not a member of this workspace"
+            detail="Not a workspace member"
         )
+
+    if data.channel_id is not None:
+        channel = db.query(models.Channel).filter(
+            models.Channel.id == data.channel_id,
+            models.Channel.workspace_id == workspace_id
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="Channel not found"
+            )
+    else:
+        channel = db.query(models.Channel).filter(
+            models.Channel.workspace_id == workspace_id,
+            models.Channel.name == "General"
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="General channel not found"
+            )
 
     new_message = models.Message(
         workspace_id=workspace_id,
+        channel_id=channel.id,
         sender_id=current_user.id,
-        content=data.content
+        content=data.content,
+        category=data.category
     )
 
     db.add(new_message)
@@ -435,9 +603,17 @@ def send_message(
 
     return {
         "message": "Message sent successfully",
-        "data": new_message
+        "data": {
+            "id": new_message.id,
+            "workspace_id": new_message.workspace_id,
+            "channel_id": new_message.channel_id,
+            "sender_id": new_message.sender_id,
+            "sender_username": current_user.username,
+            "content": new_message.content,
+            "category": new_message.category,
+            "created_at": new_message.created_at
+        }
     }
-
 
 # ==========================================
 # GET MESSAGES API
@@ -446,20 +622,11 @@ def send_message(
 @app.get("/workspaces/{workspace_id}/messages")
 def get_messages(
     workspace_id: int,
+    channel_id: int = None,
+    category: str = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-
-    workspace = db.query(models.Workspace).filter(
-        models.Workspace.id == workspace_id
-    ).first()
-
-    if not workspace:
-        raise HTTPException(
-            status_code=404,
-            detail="Workspace not found"
-        )
-
     member = db.query(models.WorkspaceMember).filter(
         models.WorkspaceMember.workspace_id == workspace_id,
         models.WorkspaceMember.user_id == current_user.id
@@ -468,14 +635,61 @@ def get_messages(
     if not member:
         raise HTTPException(
             status_code=403,
-            detail="You are not a member of this workspace"
+            detail="Not a workspace member"
         )
 
-    messages = db.query(models.Message).filter(
+    query = db.query(
+        models.Message,
+        models.User.username
+    ).join(
+        models.User,
+        models.Message.sender_id == models.User.id
+    ).filter(
         models.Message.workspace_id == workspace_id
-    ).order_by(
+    )
+
+    if channel_id is not None:
+        channel = db.query(models.Channel).filter(
+            models.Channel.id == channel_id,
+            models.Channel.workspace_id == workspace_id
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="Channel not found"
+            )
+
+        query = query.filter(
+            models.Message.channel_id == channel_id
+        )
+
+    if category is not None:
+        if category not in ["academic", "social"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid category"
+            )
+
+        query = query.filter(
+            models.Message.category == category
+        )
+
+    results = query.order_by(
         models.Message.created_at,
         models.Message.id
     ).all()
 
-    return messages
+    return [
+        {
+            "id": message.id,
+            "workspace_id": message.workspace_id,
+            "channel_id": message.channel_id,
+            "sender_id": message.sender_id,
+            "sender_username": username,
+            "content": message.content,
+            "category": message.category,
+            "created_at": message.created_at
+        }
+        for message, username in results
+    ]
