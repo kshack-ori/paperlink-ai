@@ -395,6 +395,55 @@ def get_workspace(
 
     return workspace
 
+    # ==========================================
+# UPDATE WORKSPACE DETAILS API
+# ==========================================
+
+@app.patch("/workspaces/{workspace_id}")
+def update_workspace(
+    workspace_id: int,
+    data: schemas.WorkspaceUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member or current_member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can update workspace details"
+        )
+
+    new_name = data.name.strip()
+
+    if not new_name:
+        raise HTTPException(
+            status_code=400,
+            detail="Workspace name cannot be empty"
+        )
+
+    workspace.name = new_name
+
+    db.commit()
+    db.refresh(workspace)
+
+    return {
+        "message": "Workspace updated successfully",
+        "workspace_id": workspace.id,
+        "name": workspace.name
+    }
+
 
 # ==========================================
 # GET WORKSPACE MEMBERS API
@@ -448,6 +497,132 @@ def get_workspace_members(
         }
         for member, user in members
     ]
+
+    # ==========================================
+# UPDATE WORKSPACE MEMBER ROLE API
+# ==========================================
+
+@app.patch("/workspaces/{workspace_id}/members/{user_id}/role")
+def update_member_role(
+    workspace_id: int,
+    user_id: int,
+    data: schemas.MemberRoleUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    # Check workspace exists
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+    # Check current user is admin
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member or current_member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can update member roles"
+        )
+
+    # Find target member
+    target_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == user_id
+    ).first()
+
+    if not target_member:
+        raise HTTPException(
+            status_code=404,
+            detail="Member not found in this workspace"
+        )
+
+    target_member.role = data.role
+
+    db.commit()
+    db.refresh(target_member)
+
+    return {
+        "message": "Member role updated successfully",
+        "user_id": target_member.user_id,
+        "role": target_member.role
+    }
+
+# ==========================================
+# REMOVE WORKSPACE MEMBER API
+# ==========================================
+
+@app.delete("/workspaces/{workspace_id}/members/{user_id}")
+def remove_workspace_member(
+    workspace_id: int,
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    # Check workspace exists
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+
+    # Check current user is admin
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member or current_member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can remove members"
+        )
+
+    # Prevent admin from removing themselves
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=400,
+            detail="Admins cannot remove themselves"
+        )
+
+    # Find target member
+    target_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == user_id
+    ).first()
+
+    if not target_member:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    # Prevent removal of the last admin
+    if target_member.role == "admin":
+        admin_count = db.query(models.WorkspaceMember).filter(
+            models.WorkspaceMember.workspace_id == workspace_id,
+            models.WorkspaceMember.role == "admin"
+        ).count()
+
+        if admin_count <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot remove the last admin"
+            )
+
+    db.delete(target_member)
+    db.commit()
+
+    return {
+        "message": "Member removed successfully",
+        "user_id": user_id
+    }    
+
 
 # ==========================================
 # CREATE CHANNEL API
@@ -1018,7 +1193,6 @@ def delete_material(
     # ==========================================
 # UPDATE MATERIAL STATUS API
 # ==================================done
-========
 
 @app.patch("/materials/{material_id}/status")
 def update_material_status(
@@ -1064,3 +1238,149 @@ def update_material_status(
         "status": material.status,
         "error_message": material.error_message
     }
+
+# ==========================================
+# CREATE STUDY QUESTION API
+# ==========================================
+
+@app.post("/workspaces/{workspace_id}/questions")
+def create_study_question(
+    workspace_id: int,
+    question_data: schemas.StudyQuestionCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    question = models.StudyQuestion(
+        workspace_id=workspace_id,
+        user_id=current_user.id,
+        subject=question_data.subject,
+        question=question_data.question
+    )
+
+    db.add(question)
+    db.commit()
+    db.refresh(question)
+
+    return question
+
+
+# ==========================================
+# GET WORKSPACE STUDY QUESTIONS API
+# ==========================================
+
+@app.get("/workspaces/{workspace_id}/questions")
+def get_study_questions(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    return db.query(models.StudyQuestion).filter(
+        models.StudyQuestion.workspace_id == workspace_id
+    ).order_by(models.StudyQuestion.created_at.desc()).all()
+
+
+# ==========================================
+# SUBMIT STUDY ANSWER API
+# ==========================================
+
+@app.post("/questions/{question_id}/answers")
+def create_study_answer(
+    question_id: int,
+    answer_data: schemas.StudyAnswerCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    question = db.query(models.StudyQuestion).filter(
+        models.StudyQuestion.id == question_id
+    ).first()
+
+    if not question:
+        raise HTTPException(
+            status_code=404,
+            detail="Question not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == question.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    answer = models.StudyAnswer(
+        question_id=question_id,
+        user_id=current_user.id,
+        answer=answer_data.answer
+    )
+
+    db.add(answer)
+    db.commit()
+    db.refresh(answer)
+
+    return answer
+
+
+# ==========================================
+# GET QUESTION ANSWERS API
+# ==========================================
+
+@app.get("/questions/{question_id}/answers")
+def get_study_answers(
+    question_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    question = db.query(models.StudyQuestion).filter(
+        models.StudyQuestion.id == question_id
+    ).first()
+
+    if not question:
+        raise HTTPException(
+            status_code=404,
+            detail="Question not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == question.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    return db.query(models.StudyAnswer).filter(
+        models.StudyAnswer.question_id == question_id
+    ).order_by(models.StudyAnswer.created_at.asc()).all()

@@ -103,3 +103,52 @@ class MaterialResponse(BaseModel):
 class MaterialStatusUpdate(BaseModel):
     status: Literal["pending", "processing", "ready", "failed"]
     error_message: Optional[str] = None
+
+    # WORKSPACE MEMBER ROLE UPDATE SCHEMA
+
+class MemberRoleUpdate(BaseModel):
+    role: Literal["admin", "member"]
+
+    # WORKSPACE UPDATE SCHEMA
+
+class WorkspaceUpdate(BaseModel):
+    name: str
+
+    # ==========================================
+# STUDY QUESTION SCHEMAS
+# ==========================================
+
+class StudyQuestionCreate(BaseModel):
+    subject: str = Field(min_length=1, max_length=100)
+    question: str = Field(min_length=1, max_length=5000)
+
+
+class StudyQuestionResponse(BaseModel):
+    id: int
+    workspace_id: int
+    user_id: int
+    subject: str
+    question: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ==========================================
+# STUDY ANSWER SCHEMAS
+# ==========================================
+
+class StudyAnswerCreate(BaseModel):
+    answer: str = Field(min_length=1, max_length=5000)
+
+
+class StudyAnswerResponse(BaseModel):
+    id: int
+    question_id: int
+    user_id: int
+    answer: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

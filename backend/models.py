@@ -74,3 +74,32 @@ class Material(Base):
     error_message = Column(String(1000), nullable=True)
 
     uploaded_at = Column(DateTime, default=datetime.utcnow)
+
+
+    # ==========================================
+# STUDY QUESTION MODEL
+# ==========================================
+
+class StudyQuestion(Base):
+    __tablename__ = "study_questions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    workspace_id = Column(Integer, ForeignKey("workspaces.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    subject = Column(String(100), nullable=False)
+    question = Column(String(5000), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ==========================================
+# STUDY ANSWER MODEL
+# ==========================================
+
+class StudyAnswer(Base):
+    __tablename__ = "study_answers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    question_id = Column(Integer, ForeignKey("study_questions.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    answer = Column(String(5000), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
