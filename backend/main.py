@@ -6,6 +6,7 @@ from database import engine, Base, get_db
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 import secrets
+import os
 
 import models
 import schemas
@@ -18,11 +19,17 @@ from security import (
 )
 
 
-# Create database tables
+# ==========================================
+# CREATE DATABASE TABLES
+# ==========================================
+
 Base.metadata.create_all(bind=engine)
 
 
-# Create FastAPI application
+# ==========================================
+# CREATE FASTAPI APPLICATION
+# ==========================================
+
 app = FastAPI(
     title="PaperLink AI",
     description="Academic collaboration and AI assistance platform",
@@ -33,12 +40,24 @@ app = FastAPI(
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 
-# CORS configuration
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
+
+allowed_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:5173,"
+    "http://127.0.0.1:5173,"
+    "http://localhost:4173,"
+    "http://127.0.0.1:4173"
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
+        origin.strip()
+        for origin in allowed_origins.split(",")
+        if origin.strip()
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -307,7 +326,71 @@ def join_workspace(
         "workspace_name": workspace.name
     }
 
-    # ==========================================
+
+# ==========================================
+# GET ALL WORKSPACES API
+# ==========================================
+
+@app.get(
+    "/workspaces",
+    response_model=list[schemas.WorkspaceResponse]
+)
+def get_workspaces(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspaces = db.query(models.Workspace).join(
+        models.WorkspaceMember,
+        models.Workspace.id == models.WorkspaceMember.workspace_id
+    ).filter(
+        models.WorkspaceMember.user_id == current_user.id
+    ).order_by(
+        models.Workspace.created_at.desc()
+    ).all()
+
+    return workspaces
+
+
+# ==========================================
+# GET SINGLE WORKSPACE API
+# ==========================================
+
+@app.get(
+    "/workspaces/{workspace_id}",
+    response_model=schemas.WorkspaceResponse
+)
+def get_workspace(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    workspace = db.query(models.Workspace).filter(
+        models.Workspace.id == workspace_id
+    ).first()
+
+    if not workspace:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not a member of this workspace"
+        )
+
+    return workspace
+
+
+# ==========================================
 # SEND MESSAGE API
 # ==========================================
 
