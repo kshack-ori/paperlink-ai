@@ -1,0 +1,19 @@
+/* Additive styles, scoped to the existing PaperLink chat layout. */
+.pl-chat-enhanced{min-width:0;min-height:0;display:flex;flex-direction:column}
+.pl-chat-enhanced .chat-scroll{flex:1;min-height:0;overflow-y:auto}
+.pl-chat-enhanced .pl-channel-bar,.pl-chat-enhanced .pl-chat-filter{display:flex;align-items:center;gap:8px;padding:10px 16px;flex-shrink:0;border-bottom:1px solid rgba(140,140,160,.18)}
+.pl-chat-enhanced .pl-channel-bar button,.pl-chat-enhanced .pl-message-actions button,.pl-chat-enhanced .pl-chat-context button{font:inherit;color:inherit;background:transparent;cursor:pointer;border:1px solid transparent;border-radius:8px;display:inline-flex;align-items:center;gap:5px;padding:7px 10px}
+.pl-chat-enhanced .pl-channel-bar button.selected,.pl-chat-enhanced .pl-message-actions button[aria-pressed=true]{background:rgba(146,112,232,.17);border-color:rgba(146,112,232,.4)}
+.pl-chat-enhanced .pl-channel-bar small{opacity:.7;font-size:11px}
+.pl-chat-enhanced .pl-chat-filter .search-field{flex:1;min-width:0}
+.pl-chat-enhanced .pl-message-actions{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px}
+.pl-chat-enhanced .pl-message-actions button{font-size:11px;padding:3px 6px;opacity:.85}
+.pl-chat-enhanced .pl-message-actions button:hover,.pl-chat-enhanced .pl-channel-bar button:hover{background:rgba(146,112,232,.12)}
+.pl-chat-enhanced .pl-pin-label{font-size:11px;display:inline-flex;align-items:center;gap:3px}
+.pl-chat-enhanced .pl-chat-quote,.pl-chat-enhanced .pl-chat-context{border-left:2px solid #a78bfa;background:rgba(146,112,232,.10);border-radius:4px;padding:6px 10px;font-size:12px;overflow-wrap:anywhere}
+.pl-chat-enhanced .pl-chat-context{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.pl-chat-enhanced .pl-chat-context span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.pl-chat-enhanced .message-content{min-width:0}
+.pl-chat-enhanced .message-content p{white-space:pre-wrap;overflow-wrap:anywhere}
+.pl-chat-enhanced button:focus-visible{outline:2px solid #a78bfa;outline-offset:2px}
+@media(max-width:600px){.pl-chat-enhanced .pl-channel-bar,.pl-chat-enhanced .pl-chat-filter{padding:8px;gap:6px}.pl-chat-enhanced .pl-channel-bar button{padding:7px}.pl-chat-enhanced .pl-message-actions button{padding:5px}}
