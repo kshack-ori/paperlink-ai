@@ -1,4 +1,4 @@
-
+import RemoteAI from './RemoteAI.jsx';
 import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft, Send, RefreshCw, LogOut, Copy,
@@ -41,7 +41,7 @@ export default function RemoteWorkspace({
   const [copyError, setCopyError] = useState(false);
   const [manage, setManage] = useState(false);
   const [channelName, setChannelName] = useState('');
-
+  const [aiOpen, setAiOpen] = useState(false);
   const refreshRef = useRef(null);
   const sending = useRef(false);
   const scroll = useRef(null);
@@ -494,16 +494,17 @@ export default function RemoteWorkspace({
               <span>Workspace settings</span>
             </button>
 
-            <button
-              className="nav-item"
-              disabled
-              title="AI integration pending"
-              style={{ opacity: 0.55 }}
-            >
-              <Sparkles size={17} />
-              <span>Ask AI</span>
-              <Lock size={12} />
-            </button>
+        <button
+  className={`nav-item ${aiOpen ? 'active' : ''}`}
+  onClick={() => {
+    setAiOpen(previous => !previous);
+    setMobile(false);
+    setManage(false);
+  }}
+>
+  <Sparkles size={17} />
+  <span>Ask AI</span>
+</button>
           </div>
 
           {/* SUBJECT CHANNELS */}
@@ -1076,6 +1077,30 @@ export default function RemoteWorkspace({
 
         </main>
       </div>
+
+      {aiOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: 'min(420px, 100vw)',
+            zIndex: 100,
+            background: '#0c1422',
+            boxShadow: '-10px 0 40px rgba(0,0,0,0.35)',
+            display: 'flex',
+            flexDirection: 'column'
+          }}
+        >
+          <RemoteAI
+            workspace={workspace}
+            subject={activeChannel}
+            onClose={() => setAiOpen(false)}
+          />
+        </div>
+      )}
+
     </div>
   );
 }
