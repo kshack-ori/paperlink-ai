@@ -1,4 +1,5 @@
 import RemoteAI from './RemoteAI.jsx';
+import RemoteMaterials from './RemoteMaterials.jsx';
 import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft, Send, RefreshCw, LogOut, Copy,
@@ -42,6 +43,7 @@ export default function RemoteWorkspace({
   const [manage, setManage] = useState(false);
   const [channelName, setChannelName] = useState('');
   const [aiOpen, setAiOpen] = useState(false);
+  const [materialsOpen, setMaterialsOpen] = useState(false);
   const refreshRef = useRef(null);
   const sending = useRef(false);
   const scroll = useRef(null);
@@ -168,7 +170,7 @@ export default function RemoteWorkspace({
 
   // CHANNEL NAVIGATION
 
-  function selectChannel(id, nextCategory = category) {
+  function selectChannel(id, nextCategory = category) {setMaterialsOpen(false);
     if (busy || channelBusy) return;
 
     if (id !== activeId || nextCategory !== category) {
@@ -471,21 +473,24 @@ export default function RemoteWorkspace({
               <span>Study questions</span>
             </button>
 
-            <button
-              className="nav-item"
-              disabled
-              title="Material backend integration pending"
-              style={{ opacity: 0.55 }}
-            >
-              <FileText size={17} />
-              <span>Materials</span>
-              <Lock size={12} />
-            </button>
+         <button
+  className={`nav-item ${materialsOpen ? 'active' : ''}`}
+  onClick={() => {
+    setMaterialsOpen(true);
+    setManage(false);
+    setAiOpen(false);
+    setMobile(false);
+  }}
+>
+  <FileText size={17} />
+  <span>Materials</span>
+</button>
 
             <button
               className={`nav-item ${manage ? 'active' : ''}`}
               disabled={busy}
               onClick={() => {
+                setMaterialsOpen(false);
                 setManage(true);
                 setMobile(false);
               }}
@@ -611,7 +616,7 @@ export default function RemoteWorkspace({
             <span className="crumb-root">Workspace</span>
 
             <span className="crumb-current">
-              {manage ? 'Settings' : currentTitle}
+              {materialsOpen ? 'Materials' : manage ? 'Settings' : currentTitle}
             </span>
           </div>
 
@@ -652,7 +657,7 @@ export default function RemoteWorkspace({
               </div>
 
               <h1>
-                {manage ? 'Workspace settings' : currentTitle}
+                {materialsOpen ? 'Material Library' : manage ? 'Workspace settings' : currentTitle}
                 <span className="accent-text">.</span>
               </h1>
 
@@ -716,7 +721,16 @@ export default function RemoteWorkspace({
 
           {/* CHANNEL ADMINISTRATION */}
 
-          {manage ? (
+          {materialsOpen ? (
+  <RemoteMaterials
+    key={workspaceId}
+    workspaceId={workspaceId}
+    channels={channels}
+    activeChannelId={activeId}
+    token={token}
+    user={session.user}
+  />
+) : manage ? (
 
             <section
               className="panel"
