@@ -57,3 +57,15 @@ class Message(Base):
     content = Column(String, nullable=False)
     category = Column(String(20), default="social", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+class Material(Base):
+    __tablename__ = "materials"
+
+    id = Column(Integer, primary_key=True, index=True)
+    workspace_id = Column(Integer, ForeignKey("workspaces.id"), nullable=False)
+    channel_id = Column(Integer, ForeignKey("channels.id"), nullable=False)
+    uploader_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    filename = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    file_type = Column(String(100), nullable=False)
+    uploaded_at = Column(DateTime, default=datetime.utcnow)

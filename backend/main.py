@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -536,13 +537,29 @@ def delete_channel(
         raise HTTPException(status_code=404, detail="Channel not found")
 
     if channel.name.lower() == "general":
-        raise HTTPException(status_code=400, detail="General channel cannot be deleted")
+        raise HTTPException(
+            status_code=400,
+            detail="General channel cannot be deleted"
+        )
+
+    materials = db.query(models.Material).filter(
+        models.Material.channel_id == channel_id
+    ).first()
+
+    if materials:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete channel containing materials"
+        )
+
+    db.query(models.Message).filter(
+        models.Message.channel_id == channel_id
+    ).update({"channel_id": None})
 
     db.delete(channel)
     db.commit()
 
     return {"message": "Channel deleted successfully"}
-
 
 # ==========================================
 # SEND MESSAGE API
@@ -693,3 +710,253 @@ def get_messages(
         }
         for message, username in results
     ]
+
+
+# ==========================================
+# MATERIAL UPLOAD API
+# ==========================================
+
+@app.post(
+    "/workspaces/{workspace_id}/materials/upload",
+    response_model=schemas.MaterialResponse
+)
+def upload_material(
+    workspace_id: int,
+    channel_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+
+    # Check workspace membership
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    # Check subject channel
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(
+            status_code=404,
+            detail="Channel not found"
+        )
+
+    # Allowed file types
+    allowed_types = {
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".png",
+        ".jpg",
+        ".jpeg"
+    }
+
+    original_name = os.path.basename(file.filename or "")
+    extension = os.path.splitext(original_name)[1].lower()
+
+    if extension not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="File type not supported"
+        )
+
+    # Limit file size to 10 MB
+    content = file.file.read(10 * 1024 * 1024 + 1)
+
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="File size must not exceed 10 MB"
+        )
+
+    # Create upload directory
+    upload_dir = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "uploads"
+    )
+
+    os.makedirs(upload_dir, exist_ok=True)
+
+    # Generate a unique filename
+    stored_name = secrets.token_hex(16) + extension
+    file_path = os.path.join(upload_dir, stored_name)
+
+    try:
+        with open(file_path, "wb") as saved_file:
+            saved_file.write(content)
+
+        material = models.Material(
+            workspace_id=workspace_id,
+            channel_id=channel_id,
+            uploader_id=current_user.id,
+            filename=original_name,
+            file_path=file_path,
+            file_type=extension
+        )
+
+        db.add(material)
+        db.commit()
+        db.refresh(material)
+
+        return material
+
+    except Exception:
+        db.rollback()
+
+        if os.path.exists(file_path):
+            os.remove(file_path)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Material upload failed"
+        )
+
+    finally:
+        file.file.close()
+
+        # ==========================================
+# GET ALL MATERIALS API
+# ==========================================
+
+@app.get(
+    "/workspaces/{workspace_id}/materials",
+    response_model=list[schemas.MaterialResponse]
+)
+def get_materials(
+    workspace_id: int,
+    channel_id: int = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    query = db.query(models.Material).filter(
+        models.Material.workspace_id == workspace_id
+    )
+
+    if channel_id is not None:
+        channel = db.query(models.Channel).filter(
+            models.Channel.id == channel_id,
+            models.Channel.workspace_id == workspace_id
+        ).first()
+
+        if not channel:
+            raise HTTPException(
+                status_code=404,
+                detail="Channel not found in this workspace"
+            )
+
+        query = query.filter(
+            models.Material.channel_id == channel_id
+        )
+
+    return query.order_by(
+        models.Material.uploaded_at.desc()
+    ).all()
+
+    # ==========================================
+# DOWNLOAD MATERIAL API
+# ==========================================
+
+@app.get("/materials/{material_id}/download")
+def download_material(
+    material_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    material = db.query(models.Material).filter(
+        models.Material.id == material_id
+    ).first()
+
+    if not material:
+        raise HTTPException(
+            status_code=404,
+            detail="Material not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == material.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    if not os.path.exists(material.file_path):
+        raise HTTPException(
+            status_code=404,
+            detail="File not found"
+        )
+
+    return FileResponse(
+        path=material.file_path,
+        filename=material.filename
+    )
+
+    # ==========================================
+# DELETE MATERIAL API
+# ==========================================
+
+@app.delete("/materials/{material_id}")
+def delete_material(
+    material_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    material = db.query(models.Material).filter(
+        models.Material.id == material_id
+    ).first()
+
+    if not material:
+        raise HTTPException(
+            status_code=404,
+            detail="Material not found"
+        )
+
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == material.workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    if material.uploader_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the uploader can delete this material"
+        )
+
+    if os.path.exists(material.file_path):
+        os.remove(material.file_path)
+
+    db.delete(material)
+    db.commit()
+
+    return {"message": "Material deleted successfully"}

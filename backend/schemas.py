@@ -81,3 +81,19 @@ class MessageResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+        # ==========================================
+# MATERIAL SCHEMAS
+# ==========================================
+
+class MaterialResponse(BaseModel):
+    id: int
+    workspace_id: int
+    channel_id: int
+    uploader_id: int
+    filename: str
+    file_type: str
+    uploaded_at: datetime
+
+    class Config:
+        from_attributes = True
