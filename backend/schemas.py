@@ -17,3 +17,8 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+# Student login details
+class UserLogin(BaseModel):
+    email: str
+    password: str
