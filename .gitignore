@@ -7,3 +7,5 @@ venv/
 backend/chroma_db/
 backend/sample_pdfs/
 **/chroma_db/
+
+/backend/uploads/
