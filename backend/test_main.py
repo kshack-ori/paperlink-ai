@@ -926,3 +926,96 @@ def test_ai_ask_success(
     assert "Python" in data["answer"]
     assert len(data["sources"]) == 1
     assert data["sources"][0]["filename"] == "python_notes.pdf"
+
+
+def test_ai_ask_invalid_questions(
+    client, auth_headers, workspace
+):
+    channels = client.get(
+        f"/workspaces/{workspace['id']}/channels",
+        headers=auth_headers
+    ).json()
+
+    channel_id = channels[0]["id"]
+
+    # Empty question
+    empty_response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert empty_response.status_code == 422
+
+    # Question exceeding 5000 characters
+    long_response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "A" * 5001,
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert long_response.status_code == 422
+
+
+def test_ai_ask_embedding_service_failure(
+    client, auth_headers, workspace, monkeypatch
+):
+    channels = client.get(
+        f"/workspaces/{workspace['id']}/channels",
+        headers=auth_headers
+    ).json()
+
+    channel_id = channels[0]["id"]
+
+    # Create a ready material
+    db = next(
+        main.app.dependency_overrides[get_db]()
+    )
+
+    user = db.query(models.User).filter(
+        models.User.email == "test@example.com"
+    ).first()
+
+    material = models.Material(
+        workspace_id=workspace["id"],
+        channel_id=channel_id,
+        uploader_id=user.id,
+        filename="failure_test.pdf",
+        file_path="failure_test.pdf",
+        file_type="application/pdf",
+        status="ready"
+    )
+
+    db.add(material)
+    db.commit()
+    db.close()
+
+    # Simulate embedding service failure
+    def mock_embedding_failure(texts):
+        raise RuntimeError("Embedding service unavailable")
+
+    monkeypatch.setattr(
+        main,
+        "generate_embeddings",
+        mock_embedding_failure
+    )
+
+    response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "Explain Python",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "AI service is temporarily unavailable. Please try again."
+    )

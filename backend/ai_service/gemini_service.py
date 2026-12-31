@@ -1,4 +1,3 @@
-
 import os
 import re
 from pathlib import Path
@@ -201,7 +200,17 @@ Your response:
     if not answer_text:
         return insufficient_response()
 
+    # Handle insufficient evidence.
     if evidence_status == "insufficient":
+
+        # Remove citations because no sources are returned.
+        answer_text = re.sub(
+            r"\[Source\s+\d+(?:\s*,\s*Source\s+\d+)*\]",
+            "",
+            answer_text,
+            flags=re.IGNORECASE
+        ).strip()
+
         return {
             "answer": answer_text,
             "grounded": False,
@@ -209,12 +218,20 @@ Your response:
             "sources": []
         }
 
-    # Extract citations.
+    # Extract citations, including combined formats:
+    # [Source 1] and [Source 1, Source 4].
+    citation_groups = re.findall(
+        r"\[(Source\s+\d+(?:\s*,\s*Source\s+\d+)*)\]",
+        answer_text,
+        re.IGNORECASE
+    )
+
     cited_numbers = {
         int(number)
+        for group in citation_groups
         for number in re.findall(
-            r"\[Source\s+(\d+)\]",
-            answer_text,
+            r"Source\s+(\d+)",
+            group,
             re.IGNORECASE
         )
     }
