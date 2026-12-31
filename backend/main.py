@@ -18,6 +18,7 @@ from backend.ai_service.gemini_service import (
     generate_grounded_answer,
     insufficient_response
 )
+from backend.ai_service.classification_service import classify_message
 from security import (
     hash_password,
     verify_password,
@@ -858,6 +859,68 @@ def delete_channel(
     return {"message": "Channel deleted successfully"}
 
 # ==========================================
+# ==========================================
+# MESSAGE CLASSIFICATION API
+# ==========================================
+
+@app.post(
+    "/workspaces/{workspace_id}/messages/classify",
+    response_model=schemas.MessageClassificationResponse
+)
+def classify_workspace_message(
+    workspace_id: int,
+    data: schemas.MessageClassificationRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # Check workspace membership
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    # Validate channel belongs to workspace
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == data.channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(
+            status_code=404,
+            detail="Channel not found in this workspace"
+        )
+
+    # Validate message content
+    if not data.content.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Message content cannot be empty"
+        )
+
+    # Classify message without creating or sending it
+    try:
+        result = classify_message(data.content)
+
+    except RuntimeError:
+        raise HTTPException(
+            status_code=503,
+            detail="Classification service is temporarily unavailable"
+        )
+
+    except ValueError:
+        raise HTTPException(
+            status_code=502,
+            detail="Invalid classification response from AI provider"
+        )
+
+    return result
 # SEND MESSAGE API
 # ==========================================
 @app.post("/workspaces/{workspace_id}/messages")

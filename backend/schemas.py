@@ -168,3 +168,14 @@ class AIAnswerResponse(BaseModel):
 
 class MessageReactionCreate(BaseModel):
     reaction: str = Field(min_length=1, max_length=20)
+# MESSAGE CLASSIFICATION SCHEMAS
+
+class MessageClassificationRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=5000)
+    channel_id: int
+
+
+class MessageClassificationResponse(BaseModel):
+    category: Literal["academic", "social", "ambiguous"]
+    reason: str
+    requires_confirmation: bool
