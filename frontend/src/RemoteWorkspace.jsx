@@ -18,7 +18,8 @@ import {
   deleteChannel,
   getMessages,
   sendMessage,
-  askWorkspaceAI
+  askWorkspaceAI,
+  classifyMessage
 } from './workspace-api.js';
 
 export default function RemoteWorkspace({
@@ -30,6 +31,9 @@ export default function RemoteWorkspace({
   const [channels, setChannels] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [category, setCategory] = useState('social');
+  const [routingMode, setRoutingMode] = useState('auto');
+  const [classifying, setClassifying] = useState(false);
+  const [routingNotice, setRoutingNotice] = useState('');
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -312,36 +316,102 @@ export default function RemoteWorkspace({
 
   // SEND MESSAGE
 
-  async function submit(e) {
-    e.preventDefault();
 
-    if (
-      sending.current ||
-      !draft.trim() ||
-      activeId == null
-    ) return;
+async function submit(e) {
+  e.preventDefault();
 
-    const submittedView = viewKey;
+  if (
+    sending.current ||
+    !draft.trim() ||
+    activeId == null
+  ) return;
 
-    sending.current = true;
-    setBusy(true);
-    setSendError('');
+  const submittedView = viewKey;
+  const submittedDraft = draft.trim();
 
-    try {
-      const result = await sendMessage(
-        workspaceId,
-        draft,
-        token,
-        undefined,
-        {
-          channelId: activeId,
-          category
-        }
+  sending.current = true;
+  setBusy(true);
+  setSendError('');
+  setRoutingNotice('');
+
+  try {
+    // Determine the destination category
+    let targetCategory = category;
+
+    if (routingMode === 'academic') {
+      targetCategory = 'academic';
+    } else if (routingMode === 'social') {
+      targetCategory = 'social';
+    }
+
+
+if (routingMode === 'auto') {
+  setClassifying(true);
+  setRoutingNotice('AI is analyzing your message...');
+
+  try {
+    const classification = await classifyMessage(
+      workspaceId,
+      activeId,
+      submittedDraft,
+      token
+    );
+
+    if (viewRef.current !== submittedView) return;
+
+    if (classification.requires_confirmation) {
+      setRoutingNotice(
+        'AI is unsure. Select Academic or Social, then send again.'
       );
+      return;
+    }
 
-      if (viewRef.current === submittedView) {
-        setDraft('');
+    targetCategory = classification.category;
 
+    setRoutingNotice(
+      `AI detected ${targetCategory} intent.`
+    );
+
+  } catch (error) {
+    if (viewRef.current !== submittedView) return;
+
+    setRoutingNotice(
+      'AI classification unavailable. Select Academic or Social to send manually.'
+    );
+
+    return;
+
+  } finally {
+    setClassifying(false);
+  }
+}
+
+if (viewRef.current !== submittedView) return;
+
+
+
+    const result = await sendMessage(
+      workspaceId,
+      submittedDraft,
+      token,
+      undefined,
+      {
+        channelId: activeId,
+        category: targetCategory
+      }
+    );
+
+    if (viewRef.current === submittedView) {
+      setDraft('');
+
+      if (targetCategory !== category) {
+        setRoutingNotice(
+          `Message successfully routed to ${targetCategory} chat.`
+        );
+
+        setCategory(targetCategory);
+        setMessages([]);
+      } else {
         if (result?.data?.id != null) {
           setMessages(previous =>
             previous.some(m => m.id === result.data.id)
@@ -351,18 +421,21 @@ export default function RemoteWorkspace({
         }
 
         nearBottom.current = true;
-
         await refreshRef.current?.();
       }
-    } catch (e) {
-      if (viewRef.current === submittedView) {
-        setSendError(e.message);
-      }
-    } finally {
-      sending.current = false;
-      setBusy(false);
     }
+
+  } catch (e) {
+    if (viewRef.current === submittedView) {
+      setSendError(e.message);
+    }
+  } finally {
+    sending.current = false;
+    setBusy(false);
+    setClassifying(false);
   }
+}
+
 
   function sender(m) {
     return m.sender_username ||
@@ -642,11 +715,14 @@ export default function RemoteWorkspace({
         <main
           className="main-content workspace-view"
           style={{
-            display: 'flex',
-            flexDirection: 'column',
-            padding: 'clamp(12px, 2vw, 26px)',
-            gap: 14
-          }}
+  display: 'flex',
+  flexDirection: 'column',
+  padding: 'clamp(10px, 1.5vw, 20px)',
+  gap: 10,
+  minHeight: 0,
+  minWidth: 0,
+  overflowY: 'auto'
+}}
         >
 
           <div className="page-intro">
@@ -913,9 +989,16 @@ export default function RemoteWorkspace({
               {/* CHAT PANEL */}
 
               <section
-                className="panel chat-container"
-                style={{ flex: 1, minHeight: 0 }}
-              >
+  className="panel chat-container"
+  style={{
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden'
+  }}
+>
 
                 <div style={{
                   display: 'flex',
@@ -1038,13 +1121,79 @@ export default function RemoteWorkspace({
                   onSubmit={submit}
                 >
 
+<div style={{ paddingBottom: 2 }}>
+  <div style={{
+    display: 'flex',
+    alignItems: 'center',
+    gap: 7,
+    color: '#7dd3fc',
+    fontSize: 12,
+    fontWeight: 600,
+    marginBottom: 10
+  }}>
+    <Sparkles size={15} />
+    INTELLIGENT MESSAGE ROUTING
+  </div>
+
+  <div style={{
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8
+  }}>
+    {[
+      ['auto', 'Auto AI'],
+      ['academic', 'Academic'],
+      ['social', 'Social']
+    ].map(([mode, label]) => (
+      <button
+        key={mode}
+        type="button"
+        disabled={busy || classifying}
+        onClick={() => {
+          setRoutingMode(mode);
+          setRoutingNotice('');
+        }}
+        style={{
+          padding: '7px 14px',
+          borderRadius: 8,
+          cursor: 'pointer',
+          color: routingMode === mode
+            ? '#7dd3fc'
+            : '#94a3b8',
+          background: routingMode === mode
+            ? 'rgba(56,189,248,0.12)'
+            : 'transparent',
+          border: routingMode === mode
+            ? '1px solid #38bdf8'
+            : '1px solid rgba(148,163,184,0.2)'
+        }}
+      >
+        {label}
+      </button>
+    ))}
+  </div>
+
+  <small style={{ color: '#94a3b8' }}>
+    {routingMode === 'auto'
+      ? 'AI automatically identifies academic or social intent.'
+      : `Preferred destination: ${routingMode} chat`}
+  </small>
+
+  {routingNotice && (
+    <p style={{ color: '#7dd3fc', fontSize: 12 }}>
+      {routingNotice}
+    </p>
+  )}
+</div>
+
                   <textarea
                     value={draft}
                     onChange={e =>
                       setDraft(e.target.value)
                     }
                     maxLength={4000}
-                    rows={2}
+                    rows={1}
                     aria-label="Your message"
                     disabled={busy || activeId == null}
                     placeholder={
@@ -1076,13 +1225,22 @@ export default function RemoteWorkspace({
                       className="button primary"
                       type="submit"
                       disabled={
-                        busy ||
-                        !draft.trim() ||
-                        activeId == null
-                      }
+  busy ||
+  classifying ||
+  !draft.trim() ||
+  activeId == null
+}
                     >
-                      {busy ? 'Sending...' : 'Send'}
-                      <Send size={15} />
+                      {classifying
+  ? 'Analyzing...'
+  : busy
+    ? 'Sending...'
+    : 'Send'}
+
+{classifying
+  ? <Sparkles size={15} />
+  : <Send size={15} />}
+
                     </button>
                   </div>
                 </form>
@@ -1121,9 +1279,9 @@ export default function RemoteWorkspace({
     )
   }
 />
-        </div>
-      )}
+</div>
+)}
 
-    </div>
-  );
+</div>
+);
 }

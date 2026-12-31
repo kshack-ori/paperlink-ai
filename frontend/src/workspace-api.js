@@ -224,3 +224,42 @@ export async function askWorkspaceAI(
     }
   );
 }
+
+// INTELLIGENT MESSAGE CLASSIFICATION API
+
+export async function classifyMessage(
+  workspaceId,
+  channelId,
+  content,
+  token,
+  fetcher
+) {
+  const message = content.trim();
+
+  if (!message) {
+    throw new Error('Message cannot be empty.');
+  }
+
+  const result = await apiRequest(
+    `/workspaces/${workspaceId}/messages/classify`,
+    {
+      method: 'POST',
+      body: {
+        content: message,
+        channel_id: channelId
+      },
+      token,
+      fetcher
+    }
+  );
+
+    if (
+    !result ||
+    !['academic', 'social', 'ambiguous'].includes(result.category) ||
+    typeof result.requires_confirmation !== 'boolean'
+  ) {
+    throw new Error('Invalid AI classification response.');
+  }
+
+  return result;
+}

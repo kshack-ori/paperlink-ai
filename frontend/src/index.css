@@ -12,3 +12,41 @@
 @media(max-width:760px){.app-shell,.app-shell.rail-collapsed{display:flex;flex-direction:column;height:100dvh}.app-main{flex:1;min-height:0}.sidebar{position:fixed;left:0;top:0;bottom:0;width:min(278px,86vw);transform:translateX(-100%);transition:transform 220ms var(--ease);box-shadow:10px 0 35px #08090b80}.sidebar.mobile-open{transform:translateX(0)}.sidebar.collapsed .logo>div:last-child,.sidebar.collapsed .side-label{display:initial}.sidebar.collapsed .sidebar-brand{flex-direction:row}.sidebar.collapsed .nav-item{justify-content:flex-start}.mobile-scrim.visible{display:block;position:fixed;inset:0;background:#08090bb0;border:0;z-index:19}.desktop-collapse{display:none}.mobile-close,.mobile-menu{display:inline-flex}.sidebar-brand{padding-bottom:16px}.topbar{padding:0 12px;height:58px;min-height:58px}.breadcrumbs{gap:6px}.header-actions{gap:7px}.search-trigger{height:35px;padding:7px 9px}.search-trigger span,.search-trigger kbd{display:none}.top-create{padding:7px 9px;min-height:35px}.top-create span{display:none}.page-content{padding:23px 16px 30px;gap:18px}.page-intro h1{font-size:31px}.page-intro p{font-size:13px}.metrics-grid,.subjects-grid{gap:10px}.stat{padding:13px;gap:10px}.stat-value{font-size:29px}.stat-top,.stat-foot{font-size:11px}.bento{gap:11px}.feature-panel{grid-template-columns:1fr;gap:20px;padding:20px}.feature-copy h2{font-size:31px}.feature-copy p{max-width:unset}.feature-visual{max-width:360px;width:100%;justify-self:center}.mini-window{transform:none}.focus-panel{padding:18px}.subject-card{padding:12px;min-height:180px}.subject-card h3{font-size:14px}.subject-card p{font-size:11px}.subject-top{gap:5px}.subject-icon{width:32px;height:32px}.subject-icon svg{width:17px}.code-label{font-size:9px}.card-arrow{width:15px}.section-head h2{font-size:18px}.section-head p{font-size:11px}.section-head .button{padding:8px;min-height:32px;font-size:11px}.subject-footer{gap:6px;font-size:10px}.recent-panel,.list-panel{padding:15px}.workspace-heading{padding:18px 13px 12px}.workspace-title{gap:9px}.workspace-title .subject-icon.large{width:40px;height:40px}.workspace-title h1{font-size:20px}.workspace-title p{font-size:11px}.workspace-heading .button{font-size:11px;padding:7px 9px}.workspace-tabs{padding:0 13px;gap:14px}.workspace-tabs button{font-size:12px;gap:5px}.workspace-tabs button svg{width:14px}.workspace-content{padding:13px}.workspace-layout.with-ai .ai-panel{top:58px;width:min(100vw,370px)}.chat-scroll{padding:14px}.composer{margin:7px 12px 12px}.composer-hint{display:none}.message-content p{font-size:13px}.question-meta{font-size:10px;gap:6px}.question-card{padding:12px}.question-card h3{font-size:14px}.table-head,.file-row{grid-template-columns:minmax(0,1fr) 20px;gap:7px;padding:10px 3px}.table-head span:nth-child(2),.table-head span:nth-child(3),.file-author,.file-size{display:none}.file-main strong{font-size:12px}.list-toolbar{gap:7px}.select{font-size:11px;max-width:135px}.recent-title strong{font-size:12px}.recent-row .mono{display:none}.toast{right:12px;bottom:12px;max-width:calc(100% - 24px)}}
 @media(max-width:390px){.subjects-grid{grid-template-columns:1fr}.subject-card{min-height:145px}.stat-top{align-items:flex-start}.stat-top svg{width:14px}.subject-title{gap:6px}.workspace-heading .button span{display:none}.workspace-tabs{gap:10px}.workspace-tabs button{font-size:11px}.question-search{flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.mini-window,.feature-panel:hover .mini-window{transform:none}}
+
+
+/* Compact remote workspace layout */
+
+.workspace-view > .page-intro {
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.workspace-view > .page-intro h1 {
+  font-size: 28px;
+  margin: 4px 0;
+}
+
+.workspace-view .chat-container {
+  min-height: 320px !important;
+}
+
+.workspace-view .chat-scroll {
+  flex: 1 1 0;
+  min-height: 100px;
+  overflow-y: auto;
+}
+
+.workspace-view .composer {
+  margin: 6px 12px 10px;
+  padding: 8px;
+  gap: 4px;
+}
+
+.workspace-view .composer textarea {
+  min-height: 36px;
+  padding: 6px;
+}
+
+.workspace-view .composer-foot {
+  font-size: 11px;
+}
