@@ -1,10 +1,12 @@
-
+from pathlib import Path
 import chromadb
 
 
 # Create persistent vector database
+CHROMA_DB_PATH = Path(__file__).resolve().parents[1] / "chroma_db"
+
 client = chromadb.PersistentClient(
-    path="backend/chroma_db"
+    path=str(CHROMA_DB_PATH)
 )
 
 

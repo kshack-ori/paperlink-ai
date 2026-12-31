@@ -1,9 +1,9 @@
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, BackgroundTasks
 from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from database import engine, Base, get_db
+from database import engine, Base, get_db, SessionLocal
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 import secrets
@@ -11,13 +11,80 @@ import os
 
 import models
 import schemas
-
+from backend.ai_service.ingestion_service import ingest_material
+from backend.ai_service.embedding_model import generate_embeddings
+from backend.ai_service.vector_store import search_chunks
+from backend.ai_service.gemini_service import (
+    generate_grounded_answer,
+    insufficient_response
+)
 from security import (
     hash_password,
     verify_password,
     create_access_token,
     verify_access_token
 )
+
+# ==========================================
+# BACKGROUND PDF INGESTION
+# ==========================================
+
+def process_material_background(
+    material_id: int,
+    workspace_id: int,
+    channel_id: int,
+    file_path: str,
+    filename: str
+):
+    db = SessionLocal()
+
+    try:
+        material = db.query(models.Material).filter(
+            models.Material.id == material_id
+        ).first()
+
+        if not material:
+            return
+
+        material.status = "processing"
+        material.error_message = None
+        db.commit()
+
+        result = ingest_material(
+            material_id=material_id,
+            workspace_id=workspace_id,
+            channel_id=channel_id,
+            file_path=file_path,
+            filename=filename
+        )
+
+        if result.get("status") == "ready":
+            material.status = "ready"
+            material.error_message = None
+        else:
+            material.status = "failed"
+            material.error_message = result.get(
+                "message",
+                "PDF processing failed."
+            )
+
+        db.commit()
+
+    except Exception as error:
+        db.rollback()
+
+        material = db.query(models.Material).filter(
+            models.Material.id == material_id
+        ).first()
+
+        if material:
+            material.status = "failed"
+            material.error_message = str(error)[:1000]
+            db.commit()
+
+    finally:
+        db.close()
+
 
 
 # ==========================================
@@ -777,6 +844,7 @@ def get_messages(
 def upload_material(
     workspace_id: int,
     channel_id: int,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
@@ -862,6 +930,24 @@ def upload_material(
         db.add(material)
         db.commit()
         db.refresh(material)
+
+        # Schedule AI processing for PDF files
+        if extension == ".pdf":
+            background_tasks.add_task(
+                process_material_background,
+                material.id,
+                workspace_id,
+                channel_id,
+                file_path,
+                original_name
+            )
+        else:
+            material.status = "failed"
+            material.error_message = (
+                "AI processing currently supports PDF files only."
+            )
+            db.commit()
+            db.refresh(material)
 
         return material
 
@@ -1063,3 +1149,84 @@ def update_material_status(
         "status": material.status,
         "error_message": material.error_message
     }
+
+# ==========================================
+# PAPERLINK AI - QUESTION & ANSWER API
+# ==========================================
+
+@app.post(
+    "/workspaces/{workspace_id}/ai/ask",
+    response_model=schemas.AIAnswerResponse
+)
+def ask_ai(
+    workspace_id: int,
+    request: schemas.AIQuestionRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # 1. Verify workspace membership
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    # 2. Verify channel belongs to this workspace
+    channel = db.query(models.Channel).filter(
+        models.Channel.id == request.channel_id,
+        models.Channel.workspace_id == workspace_id
+    ).first()
+
+    if not channel:
+        raise HTTPException(
+            status_code=404,
+            detail="Channel not found in this workspace"
+        )
+
+    # 3. Get successfully processed materials
+    ready_materials = db.query(models.Material).filter(
+        models.Material.workspace_id == workspace_id,
+        models.Material.channel_id == request.channel_id,
+        models.Material.status == "ready"
+    ).all()
+
+    ready_material_ids = [
+        material.id for material in ready_materials
+    ]
+
+    if not ready_material_ids:
+        return insufficient_response()
+
+    try:
+        # 4. Generate question embedding
+        query_embedding = generate_embeddings(
+            [request.question]
+        )[0]
+
+        # 5. Retrieve relevant chunks
+        retrieved_results = search_chunks(
+            workspace_id=workspace_id,
+            query_embedding=query_embedding,
+            top_k=5,
+            material_ids=ready_material_ids,
+            channel_id=request.channel_id
+        )
+
+        # 6. Generate grounded answer with citations
+        answer = generate_grounded_answer(
+            request.question,
+            retrieved_results
+        )
+
+        return answer
+
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="AI service is temporarily unavailable. Please try again."
+        )

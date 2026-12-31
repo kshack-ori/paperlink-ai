@@ -103,3 +103,25 @@ class MaterialResponse(BaseModel):
 class MaterialStatusUpdate(BaseModel):
     status: Literal["pending", "processing", "ready", "failed"]
     error_message: Optional[str] = None
+
+# AI QUESTION & ANSWER SCHEMAS
+
+class AIQuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=5000)
+    channel_id: int
+
+
+class AISourceResponse(BaseModel):
+    source_number: int
+    filename: Optional[str] = None
+    material_id: int
+    page_number: int
+    chunk_id: int
+    excerpt: str
+
+
+class AIAnswerResponse(BaseModel):
+    answer: str
+    grounded: bool
+    evidence_status: Literal["sufficient", "insufficient", "uncertain"]
+    sources: list[AISourceResponse]
