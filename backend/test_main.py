@@ -1138,3 +1138,229 @@ def test_message_reply(client, auth_headers, workspace):
     assert reply.status_code == 200
     assert reply.json()["data"]["reply_to_message_id"] == original_id
     assert reply.json()["data"]["content"] == "This is a reply"
+def test_classify_academic_message(
+    client, auth_headers, workspace, monkeypatch
+):
+    workspace_id = workspace["id"]
+
+    # Create a channel
+    channel_response = client.post(
+        f"/workspaces/{workspace_id}/channels",
+        json={"name": "Python"},
+        headers=auth_headers
+    )
+
+    channel_id = channel_response.json()["id"]
+
+    # Mock AI classification
+    def fake_classify_message(content):
+        return {
+            "category": "academic",
+            "reason": "The message asks an academic question.",
+            "requires_confirmation": False
+        }
+
+    monkeypatch.setattr(
+        main,
+        "classify_message",
+        fake_classify_message
+    )
+
+    # Call classification API
+    response = client.post(
+        f"/workspaces/{workspace_id}/messages/classify",
+        json={
+            "content": "How to calculate eigenvalues?",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["category"] == "academic"
+    assert response.json()["requires_confirmation"] is False
+def test_classify_social_message(
+    client, auth_headers, workspace, monkeypatch
+):
+    workspace_id = workspace["id"]
+
+    channel_response = client.post(
+        f"/workspaces/{workspace_id}/channels",
+        json={"name": "General"},
+        headers=auth_headers
+    )
+
+    channel_id = channel_response.json()["id"]
+
+    def fake_classify_message(content):
+        return {
+            "category": "social",
+            "reason": "The message is casual conversation.",
+            "requires_confirmation": False
+        }
+
+    monkeypatch.setattr(
+        main,
+        "classify_message",
+        fake_classify_message
+    )
+
+    response = client.post(
+        f"/workspaces/{workspace_id}/messages/classify",
+        json={
+            "content": "Hey bro, how are you?",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["category"] == "social"
+    assert response.json()["requires_confirmation"] is False
+def test_classify_ambiguous_message(
+    client, auth_headers, workspace, monkeypatch
+):
+    workspace_id = workspace["id"]
+
+    channel_response = client.post(
+        f"/workspaces/{workspace_id}/channels",
+        json={"name": "General"},
+        headers=auth_headers
+    )
+
+    channel_id = channel_response.json()["id"]
+
+    def fake_classify_message(content):
+        return {
+            "category": "ambiguous",
+            "reason": "The message mixes casual and academic content.",
+            "requires_confirmation": True
+        }
+
+    monkeypatch.setattr(
+        main,
+        "classify_message",
+        fake_classify_message
+    )
+
+    response = client.post(
+        f"/workspaces/{workspace_id}/messages/classify",
+        json={
+            "content": "Hey bro, help me with Python?",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["category"] == "ambiguous"
+    assert response.json()["requires_confirmation"] is True
+def test_classify_tanglish_message(
+    client, auth_headers, workspace, monkeypatch
+):
+    workspace_id = workspace["id"]
+
+    channel_response = client.post(
+        f"/workspaces/{workspace_id}/channels",
+        json={"name": "Python"},
+        headers=auth_headers
+    )
+
+    channel_id = channel_response.json()["id"]
+
+    def fake_classify_message(content):
+        return {
+            "category": "academic",
+            "reason": "The student asks how to calculate eigenvalues.",
+            "requires_confirmation": False
+        }
+
+    monkeypatch.setattr(
+        main,
+        "classify_message",
+        fake_classify_message
+    )
+
+    response = client.post(
+        f"/workspaces/{workspace_id}/messages/classify",
+        json={
+            "content": "Bro eigenvalue epdi calculate panrathu?",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["category"] == "academic"
+def test_classify_empty_message(
+    client, auth_headers, workspace, monkeypatch
+):
+    workspace_id = workspace["id"]
+
+    channel_response = client.post(
+        f"/workspaces/{workspace_id}/channels",
+        json={"name": "Python"},
+        headers=auth_headers
+    )
+
+    channel_id = channel_response.json()["id"]
+
+    response = client.post(
+        f"/workspaces/{workspace_id}/messages/classify",
+        json={
+            "content": "   ",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 422
+def test_classify_invalid_gemini_response(monkeypatch):
+    from backend.ai_service import classification_service
+
+    class FakeModels:
+        def generate_content(self, model, contents):
+            class FakeResponse:
+                text = "not valid json"
+
+            return FakeResponse()
+
+    class FakeClient:
+        models = FakeModels()
+
+    monkeypatch.setattr(
+        classification_service.gemini_service,
+        "client",
+        FakeClient()
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid classification response"
+    ):
+        classification_service.classify_message(
+            "Help me with calculus?"
+        )
+def test_classify_gemini_provider_failure(monkeypatch):
+    from backend.ai_service import classification_service
+
+    class FakeModels:
+        def generate_content(self, model, contents):
+            raise Exception("Provider timeout")
+
+    class FakeClient:
+        models = FakeModels()
+
+    monkeypatch.setattr(
+        classification_service.gemini_service,
+        "client",
+        FakeClient()
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Classification provider unavailable"
+    ):
+        classification_service.classify_message(
+            "Help me with calculus?"
+        )
