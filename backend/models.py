@@ -47,17 +47,23 @@ class Channel(Base):
     name = Column(String(100), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-
 class Message(Base):
     __tablename__ = "messages"
 
     id = Column(Integer, primary_key=True, index=True)
     workspace_id = Column(Integer, ForeignKey("workspaces.id"), nullable=False)
     channel_id = Column(Integer, ForeignKey("channels.id"), nullable=True)
+    reply_to_message_id = Column(
+        Integer,
+        ForeignKey("messages.id"),
+        nullable=True
+)
     sender_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     content = Column(String, nullable=False)
     category = Column(String(20), default="social", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+    is_pinned = Column(Integer, default=0, nullable=False)
+    pinned_at = Column(DateTime, nullable=True)
 
 class Material(Base):
     __tablename__ = "materials"
@@ -103,3 +109,32 @@ class StudyAnswer(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     answer = Column(String(5000), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+    # ==========================================
+# MESSAGE REACTION MODEL
+# ==========================================
+
+class MessageReaction(Base):
+    __tablename__ = "message_reactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(
+        Integer,
+        ForeignKey("messages.id"),
+        nullable=False
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False
+    )
+    reaction = Column(String(20), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "message_id",
+            "user_id",
+            "reaction",
+            name="unique_message_user_reaction"
+        ),
+    )

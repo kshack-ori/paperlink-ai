@@ -760,9 +760,6 @@ def test_non_member_cannot_download_material(
 
     assert response.status_code == 403
 
-# ==========================================
-# PAPERLINK AI - Q&A API TESTS
-# ==========================================
 
 def test_ai_ask_requires_authentication(client, workspace):
     response = client.post(
@@ -820,6 +817,7 @@ def test_ai_ask_without_ready_materials(
     assert data["grounded"] is False
     assert data["evidence_status"] == "insufficient"
     assert data["sources"] == []
+
 
 def test_ai_ask_success(
     client, auth_headers, workspace, monkeypatch
@@ -926,3 +924,204 @@ def test_ai_ask_success(
     assert "Python" in data["answer"]
     assert len(data["sources"]) == 1
     assert data["sources"][0]["filename"] == "python_notes.pdf"
+
+
+def test_get_messages_after_id(client, auth_headers, workspace):
+    workspace_id = workspace["id"]
+
+    first = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "First message",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    second = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "Second message",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    first_id = first.json()["data"]["id"]
+
+    response = client.get(
+        f"/workspaces/{workspace_id}/messages",
+        params={"after_id": first_id},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["content"] == "Second message"
+
+
+def test_edit_message(client, auth_headers, workspace):
+    workspace_id = workspace["id"]
+
+    created = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "Original message",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    message_id = created.json()["data"]["id"]
+
+    response = client.put(
+        f"/workspaces/{workspace_id}/messages/{message_id}",
+        json={"content": "Updated message"},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["content"] == "Updated message"
+
+
+def test_delete_message(client, auth_headers, workspace):
+    workspace_id = workspace["id"]
+
+    created = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "Message to delete",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    message_id = created.json()["data"]["id"]
+
+    response = client.delete(
+        f"/workspaces/{workspace_id}/messages/{message_id}",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "Message deleted successfully"
+
+
+def test_message_reactions(client, auth_headers, workspace):
+    workspace_id = workspace["id"]
+
+    created = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "Reaction test message",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    message_id = created.json()["data"]["id"]
+
+    response = client.post(
+        f"/workspaces/{workspace_id}/messages/{message_id}/reactions",
+        json={"reaction": "👍"},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    reaction_id = response.json()["data"]["id"]
+
+    duplicate = client.post(
+        f"/workspaces/{workspace_id}/messages/{message_id}/reactions",
+        json={"reaction": "👍"},
+        headers=auth_headers
+    )
+
+    assert duplicate.status_code == 409
+
+    deleted = client.delete(
+        f"/workspaces/{workspace_id}/messages/{message_id}/reactions/{reaction_id}",
+        headers=auth_headers
+    )
+
+    assert deleted.status_code == 200
+
+
+def test_pin_unpin_message(client, auth_headers, workspace):
+    workspace_id = workspace["id"]
+
+    created = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "Message to pin",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    message_id = created.json()["data"]["id"]
+
+    # Pin message
+    pinned = client.put(
+        f"/workspaces/{workspace_id}/messages/{message_id}/pin",
+        headers=auth_headers
+    )
+
+    assert pinned.status_code == 200
+
+    # Check pinned messages
+    response = client.get(
+        f"/workspaces/{workspace_id}/pinned-messages",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert any(message["id"] == message_id for message in response.json())
+
+    # Unpin message
+    unpinned = client.delete(
+        f"/workspaces/{workspace_id}/messages/{message_id}/pin",
+        headers=auth_headers
+    )
+
+    assert unpinned.status_code == 200
+
+    # Confirm no pinned messages remain
+    response = client.get(
+        f"/workspaces/{workspace_id}/pinned-messages",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_message_reply(client, auth_headers, workspace):
+    workspace_id = workspace["id"]
+
+    # Create original message
+    original = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "Original message",
+            "category": "academic"
+        },
+        headers=auth_headers
+    )
+
+    original_id = original.json()["data"]["id"]
+
+    # Create reply
+    reply = client.post(
+        f"/workspaces/{workspace_id}/messages",
+        json={
+            "content": "This is a reply",
+            "category": "academic",
+            "reply_to_message_id": original_id
+        },
+        headers=auth_headers
+    )
+
+    assert reply.status_code == 200
+    assert reply.json()["data"]["reply_to_message_id"] == original_id
+    assert reply.json()["data"]["content"] == "This is a reply"

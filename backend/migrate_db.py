@@ -93,6 +93,37 @@ try:
             """
         )
 
+    if "reply_to_message_id" not in message_columns:
+        cursor.execute(
+            """
+            ALTER TABLE messages
+            ADD COLUMN reply_to_message_id INTEGER
+            REFERENCES messages(id)
+            """
+        )    
+
+    # Add pinned-message columns
+    message_columns = [
+        row[1] for row in cursor.execute(
+            "PRAGMA table_info(messages)"
+        ).fetchall()
+    ]
+
+    if "is_pinned" not in message_columns:
+        cursor.execute(
+            """
+            ALTER TABLE messages
+            ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0
+            """
+        )
+
+    if "pinned_at" not in message_columns:
+        cursor.execute(
+            """
+            ALTER TABLE messages
+            ADD COLUMN pinned_at DATETIME
+            """
+        )
     # Create General channel for every existing workspace
     workspaces = cursor.execute(
         "SELECT id FROM workspaces"
@@ -129,7 +160,26 @@ try:
             """,
             (general_id, workspace_id)
         )
+    # Create message reactions table
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS message_reactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            reaction VARCHAR(20) NOT NULL,
 
+            FOREIGN KEY (message_id)
+                REFERENCES messages(id),
+
+            FOREIGN KEY (user_id)
+                REFERENCES users(id),
+
+            CONSTRAINT unique_message_user_reaction
+                UNIQUE (message_id, user_id, reaction)
+        )
+        """
+    )
     connection.commit()
     print("Database migration completed successfully!")
 
