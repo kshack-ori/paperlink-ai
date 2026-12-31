@@ -204,3 +204,23 @@ export function readRemoteSpaces(storage, key) {
     return [];
   }
 }
+
+
+// GROUNDED AI QUESTION ANSWERING API
+
+export async function askWorkspaceAI(
+  workspaceId, channelId, question, token, fetcher
+) {
+  return apiRequest(
+    `/workspaces/${workspaceId}/ai/ask`,
+    {
+      method: 'POST',
+      body: {
+        question: question.trim(),
+        channel_id: channelId
+      },
+      token,
+      fetcher
+    }
+  );
+}

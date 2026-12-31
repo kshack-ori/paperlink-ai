@@ -17,7 +17,8 @@ import {
   renameChannel,
   deleteChannel,
   getMessages,
-  sendMessage
+  sendMessage,
+  askWorkspaceAI
 } from './workspace-api.js';
 
 export default function RemoteWorkspace({
@@ -1108,10 +1109,18 @@ export default function RemoteWorkspace({
           }}
         >
           <RemoteAI
-            workspace={workspace}
-            subject={activeChannel}
-            onClose={() => setAiOpen(false)}
-          />
+  workspace={workspace}
+  subject={activeChannel}
+  onClose={() => setAiOpen(false)}
+  onAsk={({ workspaceId, channelId, question }) =>
+    askWorkspaceAI(
+      workspaceId,
+      channelId,
+      question,
+      token
+    )
+  }
+/>
         </div>
       )}
 

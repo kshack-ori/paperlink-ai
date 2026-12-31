@@ -89,6 +89,8 @@ export default function RemoteAI({
           id: currentRequest,
           question,
           answer: result.answer,
+grounded: result.grounded,
+evidenceStatus: result.evidence_status,
           sources: Array.isArray(result.sources)
             ? result.sources
             : []
@@ -211,34 +213,55 @@ export default function RemoteAI({
                 PAPERLINK AI
               </div>
 
-              <p style={{ whiteSpace: 'pre-wrap' }}>
-                {item.answer}
-              </p>
+<div style={{
+  color: item.grounded ? '#4ade80' : '#fbbf24',
+  fontSize: '12px',
+  fontWeight: 600,
+  marginBottom: '10px'
+}}>
+  {item.grounded
+    ? '✓ Grounded in study materials'
+    : item.evidenceStatus === 'insufficient'
+      ? '⚠ Insufficient evidence'
+      : '⚠ Evidence not verified'}
+</div>
+
+<p style={{ whiteSpace: 'pre-wrap' }}>
+  {item.answer}
+</p>
 
               {item.sources.map((source, index) => (
-                <button
-                  className="source-chip"
-                  key={index}
-                  disabled={!onMaterial}
-                  onClick={() => onMaterial?.(source)}
-                >
-                  <FileText size={15} />
+  <details
+    key={index}
+    style={{
+      marginTop: '10px',
+      padding: '12px',
+      borderRadius: '10px',
+      background: 'rgba(56,189,248,0.08)',
+      border: '1px solid rgba(56,189,248,0.2)'
+    }}
+  >
+    <summary style={{
+      cursor: 'pointer',
+      fontSize: '12px',
+      color: '#7dd3fc',
+      fontWeight: 600
+    }}>
+      Source {source.source_number ?? index + 1}
+      {' · '}{source.filename}
+      {' · Page '}{source.page_number ?? 'Unknown'}
+    </summary>
 
-                  <span>
-                    {source?.name ||
-                     source?.filename ||
-                     (typeof source === 'string'
-                       ? source
-                       : 'Source document')}
-
-                    {source?.page
-                      ? ` · Page ${source.page}`
-                      : ''}
-                  </span>
-
-                  <ArrowUpRight size={14} />
-                </button>
-              ))}
+    <p style={{
+      fontSize: '12px',
+      lineHeight: 1.7,
+      whiteSpace: 'pre-wrap',
+      marginTop: '12px'
+    }}>
+      {source.excerpt || 'No excerpt available.'}
+    </p>
+  </details>
+))}
 
               {!item.sources.length && (
                 <small>No source references returned.</small>
