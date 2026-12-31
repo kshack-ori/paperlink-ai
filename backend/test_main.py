@@ -759,3 +759,170 @@ def test_non_member_cannot_download_material(
     )
 
     assert response.status_code == 403
+
+# ==========================================
+# PAPERLINK AI - Q&A API TESTS
+# ==========================================
+
+def test_ai_ask_requires_authentication(client, workspace):
+    response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "Explain Python",
+            "channel_id": 1
+        }
+    )
+
+    assert response.status_code == 401
+
+
+def test_ai_ask_channel_not_found(
+    client, auth_headers, workspace
+):
+    response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "Explain Python",
+            "channel_id": 99999
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == (
+        "Channel not found in this workspace"
+    )
+
+
+def test_ai_ask_without_ready_materials(
+    client, auth_headers, workspace
+):
+    channels = client.get(
+        f"/workspaces/{workspace['id']}/channels",
+        headers=auth_headers
+    ).json()
+
+    channel_id = channels[0]["id"]
+
+    response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "Explain Python",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["grounded"] is False
+    assert data["evidence_status"] == "insufficient"
+    assert data["sources"] == []
+
+def test_ai_ask_success(
+    client, auth_headers, workspace, monkeypatch
+):
+    # Get the General channel
+    channels = client.get(
+        f"/workspaces/{workspace['id']}/channels",
+        headers=auth_headers
+    ).json()
+
+    channel_id = channels[0]["id"]
+
+    # Create a ready material in the test database
+    db = next(
+        main.app.dependency_overrides[get_db]()
+    )
+
+    user = db.query(models.User).filter(
+        models.User.email == "test@example.com"
+    ).first()
+
+    material = models.Material(
+        workspace_id=workspace["id"],
+        channel_id=channel_id,
+        uploader_id=user.id,
+        filename="python_notes.pdf",
+        file_path="test_python_notes.pdf",
+        file_type="application/pdf",
+        status="ready"
+    )
+
+    db.add(material)
+    db.commit()
+    db.refresh(material)
+
+    material_id = material.id
+    db.close()
+
+    # Mock embedding generation
+    monkeypatch.setattr(
+        main,
+        "generate_embeddings",
+        lambda texts: [[0.1, 0.2, 0.3]]
+    )
+
+    # Mock vector search
+    monkeypatch.setattr(
+        main,
+        "search_chunks",
+        lambda **kwargs: {
+            "documents": [
+                "Python is a high-level programming language."
+            ],
+            "metadatas": [
+                {
+                    "material_id": material_id,
+                    "page_number": 1,
+                    "chunk_id": 0,
+                    "filename": "python_notes.pdf"
+                }
+            ],
+            "distances": [0.2]
+        }
+    )
+
+    # Mock grounded Gemini response
+    monkeypatch.setattr(
+        main,
+        "generate_grounded_answer",
+        lambda question, retrieved_results: {
+            "answer": "Python is a high-level programming language.",
+            "grounded": True,
+            "evidence_status": "sufficient",
+            "sources": [
+                {
+                    "source_number": 1,
+                    "filename": "python_notes.pdf",
+                    "material_id": material_id,
+                    "page_number": 1,
+                    "chunk_id": 0,
+                    "excerpt": (
+                        "Python is a high-level programming language."
+                    )
+                }
+            ]
+        }
+    )
+
+    response = client.post(
+        f"/workspaces/{workspace['id']}/ai/ask",
+        json={
+            "question": "What is Python?",
+            "channel_id": channel_id
+        },
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["grounded"] is True
+    assert data["evidence_status"] == "sufficient"
+    assert "Python" in data["answer"]
+    assert len(data["sources"]) == 1
+    assert data["sources"][0]["filename"] == "python_notes.pdf"

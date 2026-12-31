@@ -104,19 +104,13 @@ class MaterialStatusUpdate(BaseModel):
     status: Literal["pending", "processing", "ready", "failed"]
     error_message: Optional[str] = None
 
-    # WORKSPACE MEMBER ROLE UPDATE SCHEMA
-
 class MemberRoleUpdate(BaseModel):
     role: Literal["admin", "member"]
 
-    # WORKSPACE UPDATE SCHEMA
 
 class WorkspaceUpdate(BaseModel):
     name: str
 
-    # ==========================================
-# STUDY QUESTION SCHEMAS
-# ==========================================
 
 class StudyQuestionCreate(BaseModel):
     subject: str = Field(min_length=1, max_length=100)
@@ -135,10 +129,6 @@ class StudyQuestionResponse(BaseModel):
         from_attributes = True
 
 
-# ==========================================
-# STUDY ANSWER SCHEMAS
-# ==========================================
-
 class StudyAnswerCreate(BaseModel):
     answer: str = Field(min_length=1, max_length=5000)
 
@@ -152,3 +142,24 @@ class StudyAnswerResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class AIQuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=5000)
+    channel_id: int
+
+
+class AISourceResponse(BaseModel):
+    source_number: int
+    filename: Optional[str] = None
+    material_id: int
+    page_number: int
+    chunk_id: int
+    excerpt: str
+
+
+class AIAnswerResponse(BaseModel):
+    answer: str
+    grounded: bool
+    evidence_status: Literal["sufficient", "insufficient", "uncertain"]
+    sources: list[AISourceResponse]
