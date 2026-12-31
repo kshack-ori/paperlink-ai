@@ -63,17 +63,19 @@ class ChannelResponse(BaseModel):
 
 
 # MESSAGE SCHEMAS
-
 class MessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=5000)
     channel_id: Optional[int] = None
     category: Literal["academic", "social"] = "social"
+    reply_to_message_id: Optional[int] = None
 
-
+class MessageUpdate(BaseModel):
+    content: str = Field(min_length=1, max_length=5000)
 class MessageResponse(BaseModel):
     id: int
     workspace_id: int
     channel_id: Optional[int] = None
+    reply_to_message_id: Optional[int] = None
     sender_id: int
     content: str
     category: str
@@ -81,7 +83,6 @@ class MessageResponse(BaseModel):
 
     class Config:
         from_attributes = True
-
 
 # MATERIAL SCHEMAS
 
@@ -152,3 +153,10 @@ class StudyAnswerResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+        # ==========================================
+# MESSAGE REACTION SCHEMA
+# ==========================================
+
+class MessageReactionCreate(BaseModel):
+    reaction: str = Field(min_length=1, max_length=20)

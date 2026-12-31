@@ -793,7 +793,6 @@ def delete_channel(
 # ==========================================
 # SEND MESSAGE API
 # ==========================================
-
 @app.post("/workspaces/{workspace_id}/messages")
 def send_message(
     workspace_id: int,
@@ -835,12 +834,27 @@ def send_message(
                 detail="General channel not found"
             )
 
+    # Validate the message being replied to
+    if data.reply_to_message_id is not None:
+        original_message = db.query(models.Message).filter(
+            models.Message.id == data.reply_to_message_id,
+            models.Message.workspace_id == workspace_id,
+            models.Message.channel_id == channel.id
+        ).first()
+
+        if not original_message:
+            raise HTTPException(
+                status_code=404,
+                detail="Original message not found in this channel"
+            )
+
     new_message = models.Message(
         workspace_id=workspace_id,
         channel_id=channel.id,
         sender_id=current_user.id,
         content=data.content,
-        category=data.category
+        category=data.category,
+        reply_to_message_id=data.reply_to_message_id
     )
 
     db.add(new_message)
@@ -853,6 +867,7 @@ def send_message(
             "id": new_message.id,
             "workspace_id": new_message.workspace_id,
             "channel_id": new_message.channel_id,
+            "reply_to_message_id": new_message.reply_to_message_id,
             "sender_id": new_message.sender_id,
             "sender_username": current_user.username,
             "content": new_message.content,
@@ -870,6 +885,7 @@ def get_messages(
     workspace_id: int,
     channel_id: int = None,
     category: str = None,
+    after_id: int = None,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
@@ -921,6 +937,11 @@ def get_messages(
             models.Message.category == category
         )
 
+    if after_id is not None:
+        query = query.filter(
+            models.Message.id > after_id
+        )
+
     results = query.order_by(
         models.Message.created_at,
         models.Message.id
@@ -940,6 +961,118 @@ def get_messages(
         for message, username in results
     ]
 
+# ==========================================
+# EDIT MESSAGE API
+# ==========================================
+
+@app.put("/workspaces/{workspace_id}/messages/{message_id}")
+def edit_message(
+    workspace_id: int,
+    message_id: int,
+    data: schemas.MessageUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    message = db.query(models.Message).filter(
+        models.Message.id == message_id,
+        models.Message.workspace_id == workspace_id
+    ).first()
+
+    if not message:
+        raise HTTPException(
+            status_code=404,
+            detail="Message not found"
+        )
+
+    if message.sender_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You can only edit your own messages"
+        )
+
+    message.content = data.content
+
+    db.commit()
+    db.refresh(message)
+
+    return {
+        "message": "Message updated successfully",
+        "data": {
+            "id": message.id,
+            "content": message.content,
+            "workspace_id": message.workspace_id,
+            "channel_id": message.channel_id,
+            "sender_id": message.sender_id,
+            "reply_to_message_id": message.reply_to_message_id,
+            "category": message.category,
+            "created_at": message.created_at
+        }
+    }
+
+    # ==========================================
+# DELETE MESSAGE API
+# ==========================================
+
+@app.delete("/workspaces/{workspace_id}/messages/{message_id}")
+def delete_message(
+    workspace_id: int,
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    message = db.query(models.Message).filter(
+        models.Message.id == message_id,
+        models.Message.workspace_id == workspace_id
+    ).first()
+
+    if not message:
+        raise HTTPException(
+            status_code=404,
+            detail="Message not found"
+        )
+
+    if message.sender_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You can only delete your own messages"
+        )
+
+    # Clear reply links to this message
+    db.query(models.Message).filter(
+        models.Message.reply_to_message_id == message_id
+    ).update(
+        {models.Message.reply_to_message_id: None},
+        synchronize_session=False
+    )
+
+    db.delete(message)
+    db.commit()
+
+    return {
+        "message": "Message deleted successfully"
+    }
 
 # ==========================================
 # MATERIAL UPLOAD API
@@ -1384,3 +1517,276 @@ def get_study_answers(
     return db.query(models.StudyAnswer).filter(
         models.StudyAnswer.question_id == question_id
     ).order_by(models.StudyAnswer.created_at.asc()).all()
+
+    # ==========================================
+# ADD MESSAGE REACTION API
+# ==========================================
+
+@app.post("/workspaces/{workspace_id}/messages/{message_id}/reactions")
+def add_message_reaction(
+    workspace_id: int,
+    message_id: int,
+    data: schemas.MessageReactionCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    message = db.query(models.Message).filter(
+        models.Message.id == message_id,
+        models.Message.workspace_id == workspace_id
+    ).first()
+
+    if not message:
+        raise HTTPException(
+            status_code=404,
+            detail="Message not found"
+        )
+
+    existing = db.query(models.MessageReaction).filter(
+        models.MessageReaction.message_id == message_id,
+        models.MessageReaction.user_id == current_user.id,
+        models.MessageReaction.reaction == data.reaction
+    ).first()
+
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail="You have already added this reaction"
+        )
+
+    new_reaction = models.MessageReaction(
+        message_id=message_id,
+        user_id=current_user.id,
+        reaction=data.reaction
+    )
+
+    db.add(new_reaction)
+    db.commit()
+    db.refresh(new_reaction)
+
+    return {
+        "message": "Reaction added successfully",
+        "data": {
+            "id": new_reaction.id,
+            "message_id": new_reaction.message_id,
+            "user_id": new_reaction.user_id,
+            "reaction": new_reaction.reaction
+        }
+    }
+
+    # ==========================================
+# REMOVE MESSAGE REACTION API
+# ==========================================
+
+@app.delete("/workspaces/{workspace_id}/messages/{message_id}/reactions/{reaction_id}")
+def remove_message_reaction(
+    workspace_id: int,
+    message_id: int,
+    reaction_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    reaction = db.query(models.MessageReaction).join(
+        models.Message,
+        models.MessageReaction.message_id == models.Message.id
+    ).filter(
+        models.MessageReaction.id == reaction_id,
+        models.MessageReaction.message_id == message_id,
+        models.Message.workspace_id == workspace_id
+    ).first()
+
+    if not reaction:
+        raise HTTPException(
+            status_code=404,
+            detail="Reaction not found"
+        )
+
+    if reaction.user_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You can only remove your own reactions"
+        )
+
+    db.delete(reaction)
+    db.commit()
+
+    return {
+        "message": "Reaction removed successfully"
+    }
+
+    # ==========================================
+# PIN MESSAGE API
+# ==========================================
+
+@app.put("/workspaces/{workspace_id}/messages/{message_id}/pin")
+def pin_message(
+    workspace_id: int,
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # Check admin permission
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member or current_member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can pin messages"
+        )
+
+    # Find message
+    message = db.query(models.Message).filter(
+        models.Message.id == message_id,
+        models.Message.workspace_id == workspace_id
+    ).first()
+
+    if not message:
+        raise HTTPException(
+            status_code=404,
+            detail="Message not found"
+        )
+
+    if message.is_pinned:
+        raise HTTPException(
+            status_code=409,
+            detail="Message is already pinned"
+        )
+
+    message.is_pinned = 1
+    message.pinned_at = datetime.utcnow()
+
+    db.commit()
+    db.refresh(message)
+
+    return {
+        "message": "Message pinned successfully",
+        "message_id": message.id,
+        "is_pinned": True,
+        "pinned_at": message.pinned_at
+    }
+
+    # ==========================================
+# UNPIN MESSAGE API
+# ==========================================
+
+@app.delete("/workspaces/{workspace_id}/messages/{message_id}/pin")
+def unpin_message(
+    workspace_id: int,
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # Check admin permission
+    current_member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not current_member or current_member.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only workspace admins can unpin messages"
+        )
+
+    message = db.query(models.Message).filter(
+        models.Message.id == message_id,
+        models.Message.workspace_id == workspace_id
+    ).first()
+
+    if not message:
+        raise HTTPException(
+            status_code=404,
+            detail="Message not found"
+        )
+
+    if not message.is_pinned:
+        raise HTTPException(
+            status_code=409,
+            detail="Message is not pinned"
+        )
+
+    message.is_pinned = 0
+    message.pinned_at = None
+
+    db.commit()
+
+    return {
+        "message": "Message unpinned successfully",
+        "message_id": message.id,
+        "is_pinned": False
+    }
+
+    # ==========================================
+# GET PINNED MESSAGES API
+# ==========================================
+
+@app.get("/workspaces/{workspace_id}/pinned-messages")
+def get_pinned_messages(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # Check workspace membership
+    member = db.query(models.WorkspaceMember).filter(
+        models.WorkspaceMember.workspace_id == workspace_id,
+        models.WorkspaceMember.user_id == current_user.id
+    ).first()
+
+    if not member:
+        raise HTTPException(
+            status_code=403,
+            detail="Not a workspace member"
+        )
+
+    results = db.query(
+        models.Message,
+        models.User.username
+    ).join(
+        models.User,
+        models.Message.sender_id == models.User.id
+    ).filter(
+        models.Message.workspace_id == workspace_id,
+        models.Message.is_pinned == 1
+    ).order_by(
+        models.Message.pinned_at.desc()
+    ).all()
+
+    return [
+        {
+            "id": message.id,
+            "workspace_id": message.workspace_id,
+            "channel_id": message.channel_id,
+            "sender_id": message.sender_id,
+            "sender_username": username,
+            "content": message.content,
+            "category": message.category,
+            "is_pinned": bool(message.is_pinned),
+            "pinned_at": message.pinned_at,
+            "created_at": message.created_at
+        }
+        for message, username in results
+    ]
