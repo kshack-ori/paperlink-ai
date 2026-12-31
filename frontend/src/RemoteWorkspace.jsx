@@ -715,11 +715,14 @@ if (viewRef.current !== submittedView) return;
         <main
           className="main-content workspace-view"
           style={{
-            display: 'flex',
-            flexDirection: 'column',
-            padding: 'clamp(12px, 2vw, 26px)',
-            gap: 14
-          }}
+  display: 'flex',
+  flexDirection: 'column',
+  padding: 'clamp(10px, 1.5vw, 20px)',
+  gap: 10,
+  minHeight: 0,
+  minWidth: 0,
+  overflowY: 'auto'
+}}
         >
 
           <div className="page-intro">
@@ -986,9 +989,16 @@ if (viewRef.current !== submittedView) return;
               {/* CHAT PANEL */}
 
               <section
-                className="panel chat-container"
-                style={{ flex: 1, minHeight: 0 }}
-              >
+  className="panel chat-container"
+  style={{
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden'
+  }}
+>
 
                 <div style={{
                   display: 'flex',
@@ -1111,7 +1121,7 @@ if (viewRef.current !== submittedView) return;
                   onSubmit={submit}
                 >
 
-<div style={{ paddingBottom: 10 }}>
+<div style={{ paddingBottom: 2 }}>
   <div style={{
     display: 'flex',
     alignItems: 'center',
@@ -1183,7 +1193,7 @@ if (viewRef.current !== submittedView) return;
                       setDraft(e.target.value)
                     }
                     maxLength={4000}
-                    rows={2}
+                    rows={1}
                     aria-label="Your message"
                     disabled={busy || activeId == null}
                     placeholder={
@@ -1230,7 +1240,7 @@ if (viewRef.current !== submittedView) return;
 {classifying
   ? <Sparkles size={15} />
   : <Send size={15} />}
-  
+
                     </button>
                   </div>
                 </form>
