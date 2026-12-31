@@ -255,7 +255,7 @@ export async function classifyMessage(
 
   if (
     !result ||
-    !['academic', 'social'].includes(result.category) ||
+    !['academic', 'social', 'ambiguous'].includes(result.category) ||
     typeof result.requires_confirmation !== 'boolean'
   ) {
     throw new Error('Invalid AI classification response.');
