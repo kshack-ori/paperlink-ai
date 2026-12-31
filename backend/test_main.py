@@ -1,4 +1,6 @@
 import pytest
+import chromadb
+from backend.ai_service import vector_store
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -37,6 +39,17 @@ def client(tmp_path, monkeypatch):
             db.close()
 
     main.app.dependency_overrides[get_db] = override_get_db
+    monkeypatch.setattr(main, "SessionLocal", TestingSessionLocal)
+        # Isolate AI vector storage during tests
+    test_chroma_client = chromadb.PersistentClient(
+        path=str(tmp_path / "chroma_db")
+    )
+
+    monkeypatch.setattr(
+        vector_store,
+        "client",
+        test_chroma_client
+    )
 
     # Keep uploaded test files separate from real project files
     monkeypatch.setattr(
